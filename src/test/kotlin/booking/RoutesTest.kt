@@ -46,6 +46,7 @@ class RoutesTest {
 
     @Test
     fun `the picker lists free times and a confirm shows up in them`() = app {
+        val f = Fixture(db) // own fixture: other tests book on the shared one
         val url = "/branches/${f.branchId}/free?type=${f.typeId}&day=$TUESDAY"
         val before = client.get(url) { header(HttpHeaders.Authorization, "Bearer $customer") }
         assertEquals(HttpStatusCode.OK, before.status)
@@ -76,6 +77,7 @@ class RoutesTest {
 
     @Test
     fun `a conflict answers 409 with nearby times as JSON`() = app {
+        val f = Fixture(db)
         val other = token("customer", "other")
         suspend fun post(who: String) = client.post("/bookings") {
             header(HttpHeaders.Authorization, "Bearer $who")

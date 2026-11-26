@@ -2,9 +2,6 @@ package booking
 
 import java.time.DayOfWeek
 
-/** A shift is working time; leave is time off inside it. */
-enum class ShiftKind { SHIFT, LEAVE }
-
 /** Sets one weekday's hours. Every write here needs the exclusive branch lock. */
 fun BranchTx.putOpeningHours(day: DayOfWeek, hours: Hours) {
     writeConn.update(

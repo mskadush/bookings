@@ -9,6 +9,9 @@ import java.time.ZoneId
 private const val STEP_MINUTES = 30L
 private val STEP: Duration = Duration.ofMinutes(STEP_MINUTES)
 
+/** A shift is working time; leave is time off inside it. */
+enum class ShiftKind { SHIFT, LEAVE }
+
 /** A half-open time range: start included, end excluded. */
 data class Span(val start: Instant, val end: Instant) {
     init {

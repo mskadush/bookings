@@ -14,31 +14,10 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.sql.Connection
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.LocalDate
-
-/** A failure with an HTTP status and a machine-readable code. Rolls back any open transaction. */
-class ApiError(
-    val status: HttpStatusCode,
-    val code: String,
-    val extra: JsonObject = JsonObject(emptyMap()),
-    cause: Throwable? = null,
-) : RuntimeException(code, cause) {
-    /** The response body: the code plus any extra fields. */
-    fun body(): String = buildJsonObject {
-        put("error", code)
-        extra.forEach { (k, v) -> put(k, v) }
-    }.toString()
-
-    companion object {
-        fun notFound(what: String) = ApiError(HttpStatusCode.NotFound, "${what}_not_found")
-    }
-}
 
 /** Runs blocking JDBC off the Netty event loop. */
 suspend fun <T> blocking(block: () -> T): T = withContext(Dispatchers.IO) { block() }
