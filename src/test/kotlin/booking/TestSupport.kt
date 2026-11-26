@@ -1,0 +1,108 @@
+package booking
+
+import java.sql.DriverManager
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.UUID
+
+val NOW: Instant = Instant.parse("2030-01-01T00:00:00Z")
+val CLOCK: Clock = Clock.fixed(NOW, ZoneOffset.UTC)
+
+/** A Tuesday inside the booking window, after the lead time. */
+val TUESDAY: LocalDate = LocalDate.of(2030, 1, 8)
+
+/** One schema per call in the Postgres named by TEST_DB_URL, migrated and dropped at JVM exit. */
+object TestDb {
+    fun create(): Db {
+        val base = System.getenv("TEST_DB_URL")
+            ?: error("set TEST_DB_URL, e.g. jdbc:postgresql://localhost:5432/booking?user=postgres&password=postgres")
+        val schema = "t_" + UUID.randomUUID().toString().replace("-", "")
+        admin(base, "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public", "CREATE SCHEMA $schema")
+        Runtime.getRuntime().addShutdownHook(Thread { admin(base, "DROP SCHEMA $schema CASCADE") })
+        val sep = if ('?' in base) '&' else '?'
+        val db = connect(DbConfig("$base${sep}currentSchema=$schema,public", "", "", 12))
+        db.migrate()
+        return db
+    }
+
+    private fun admin(url: String, vararg sql: String) {
+        DriverManager.getConnection(url).use { c -> sql.forEach { s -> c.createStatement().use { it.execute(s) } } }
+    }
+}
+
+fun Db.insert(sql: String, vararg args: Comparable<*>): Long = read { c -> c.query(sql, *args) { it.getLong(1) }.single() }
+
+fun Db.count(sql: String, vararg args: Comparable<*>): Int = read { c -> c.query(sql, *args) { it.getInt(1) }.single() }
+
+fun Db.exec(sql: String, vararg args: Comparable<*>): Int = read { c -> c.update(sql, *args) }
+
+/** One bank, branch, skill, 30 and 60 minute types, and one advisor on shift every Tuesday-test day. */
+class Fixture(val db: Db, zone: String = "Europe/London") {
+    val zone: ZoneId = ZoneId.of(zone)
+    val bankId = db.insert("INSERT INTO bank (name) VALUES ('Test') RETURNING id")
+    val branchId = db.insert("INSERT INTO branch (bank_id, name, time_zone) VALUES (?, 'B', ?) RETURNING id", bankId, zone)
+    val skillId = db.insert("INSERT INTO skill (name) VALUES (?) RETURNING id", "skill-" + UUID.randomUUID())
+    val typeId = type(30)
+    val type60Id = type(60)
+    val advisorId: Long
+
+    init {
+        for (d in 1..7) {
+            db.exec(
+                "INSERT INTO opening_hours (branch_id, day_of_week, open_time, close_time) VALUES (?, ?, ?, ?)",
+                branchId, d, LocalTime.of(9, 0), LocalTime.of(17, 0),
+            )
+        }
+        advisorId = advisor()
+    }
+
+    private fun type(minutes: Int) = db.insert(
+        "INSERT INTO appointment_type (name, duration_minutes, skill_id) VALUES ('t', ?, ?) RETURNING id", minutes, skillId,
+    )
+
+    fun at(day: LocalDate, hour: Int, minute: Int = 0): Instant = day.atTime(hour, minute).atZone(zone).toInstant()
+
+    /** A new advisor with the skill and a 09:00-17:00 shift on [TUESDAY]. */
+    fun advisor(): Long {
+        val id = db.insert(
+            "INSERT INTO advisor (branch_id, staff_subject) VALUES (?, ?) RETURNING id", branchId, "s-" + UUID.randomUUID(),
+        )
+        db.exec("INSERT INTO advisor_skill (advisor_id, skill_id) VALUES (?, ?)", id, skillId)
+        shift(id, at(TUESDAY, 9), at(TUESDAY, 17), "SHIFT")
+        return id
+    }
+
+    fun shift(advisor: Long, from: Instant, to: Instant, kind: String): Long = db.insert(
+        "INSERT INTO advisor_shift (advisor_id, period, kind) VALUES (?, tstzrange(?, ?, '[)'), ?) RETURNING id",
+        advisor, from, to, kind,
+    )
+
+    fun closure(from: Instant, to: Instant): Long = db.insert(
+        "INSERT INTO closure (branch_id, period, reason) VALUES (?, tstzrange(?, ?, '[)'), 'test') RETURNING id",
+        branchId, from, to,
+    )
+
+    fun customer(): Long = db.insert(
+        "INSERT INTO customer (external_subject, email) VALUES (?, 'c@example.com') RETURNING id", "c-" + UUID.randomUUID(),
+    )
+
+    /** Inserts a booking row directly, so constraint tests skip the confirm checks. */
+    fun book(
+        customer: Long,
+        advisor: Long,
+        from: Instant,
+        to: Instant,
+        status: String = "CONFIRMED",
+        day: LocalDate = TUESDAY,
+    ): Long = db.insert(
+        """INSERT INTO booking (customer_id, advisor_id, branch_id, type_id, period, local_date, status)
+           VALUES (?, ?, ?, ?, tstzrange(?, ?, '[)'), ?, ?) RETURNING id""",
+        customer, advisor, branchId, typeId, from, to, day, status,
+    )
+}
+
+fun caller(n: Int = 0) = Caller("sub-$n-${UUID.randomUUID()}", "c$n@example.com")
