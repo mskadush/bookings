@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# tokens.sh customer N [PREFIX]   -> N customer tokens, one per line (subject = PREFIX-i)
+# tokens.sh staff [SUBJECT...]    -> one staff token per subject (default staff-1-1, manager of branch 1)
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+mint() { # issuer client_id ; Host header makes the token's iss match what the API checks
+  curl -sf -H "Host: mock-idp:8080" -d "grant_type=client_credentials&client_id=$2&client_secret=x" \
+    "$IDP/$1/token" | grep -o '"access_token" *: *"[^"]*"' | cut -d'"' -f4
+}
+export -f mint; export IDP
+case "${1:-}" in
+  customer) n=${2:?count}; p=${3:-cust-$RUN}
+    seq 1 "$n" | xargs -P 16 -I{} bash -c 'mint customer "'"$p"'-{}"' ;;
+  staff) shift; [ $# -gt 0 ] || set -- staff-1-1; for s in "$@"; do mint staff "$s"; done ;;
+  *) echo "usage: $0 customer N [prefix] | staff [subject...]" >&2; exit 2 ;;
+esac
