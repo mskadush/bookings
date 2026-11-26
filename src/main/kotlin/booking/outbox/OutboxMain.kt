@@ -2,9 +2,37 @@ package booking.outbox
 
 import booking.DbConfig
 import booking.connect
+import java.sql.SQLException
+import java.time.Duration
+import java.time.Instant
 
-/** Outbox worker entry point. The send loop is plan item W10. */
+private const val POLL_MILLIS = 1000L
+private val PRUNE_EVERY: Duration = Duration.ofHours(1)
+private val LOG = System.getLogger("booking.outbox")
+
+/** Outbox worker entry point: send, sleep when idle, prune hourly. Survives a DB failover by retrying. */
 fun main() {
-    connect(DbConfig.fromEnv())
-    TODO("W10: claim unsent rows and send them")
+    val env = System.getenv()
+    val worker = OutboxWorker(
+        connect(DbConfig.fromEnv()),
+        MailConfig(
+            env["SENDGRID_URL"] ?: "https://api.sendgrid.com",
+            env["SENDGRID_API_KEY"] ?: error("missing env SENDGRID_API_KEY"),
+            env["MAIL_FROM"] ?: "bookings@example.com",
+        ),
+    )
+    var lastPrune = Instant.EPOCH
+    while (true) {
+        var claimed = 0
+        try {
+            claimed = worker.runOnce()
+            if (Duration.between(lastPrune, Instant.now()) > PRUNE_EVERY) {
+                worker.prune()
+                lastPrune = Instant.now()
+            }
+        } catch (e: SQLException) {
+            LOG.log(System.Logger.Level.WARNING, "outbox cycle failed, retrying", e)
+        }
+        if (claimed == 0) Thread.sleep(POLL_MILLIS)
+    }
 }

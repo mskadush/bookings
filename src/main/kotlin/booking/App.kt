@@ -5,6 +5,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
@@ -41,13 +42,19 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
         exception<DateTimeException> { call, _ -> call.respondBad() }
     }
     installAuth(customerAuth, staffAuth)
+    val events = BranchEvents(db.cfg)
+    environment.monitor.subscribe(ApplicationStopped) { events.close() }
     routing {
         get("/healthz") { call.respondText("ok") }
         authenticate("customer") {
             pickerRoutes(db, clock)
             confirmRoute(db, clock)
+            customerChangeRoutes(db, clock)
         }
-        authenticate("staff") { scheduleRoutes(db) }
+        authenticate("staff") {
+            scheduleRoutes(db, clock)
+            staffBookingRoutes(db, clock, events)
+        }
     }
 }
 

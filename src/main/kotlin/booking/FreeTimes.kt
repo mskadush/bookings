@@ -92,3 +92,7 @@ fun DayData.freeStarts(duration: Duration, now: Instant): List<Instant> {
 /** The [n] times closest to [to], earliest first. */
 fun List<Instant>.nearest(to: Instant, n: Int): List<Instant> =
     sortedBy { Duration.between(to, it).abs() }.take(n).sorted()
+
+/** The day without bookings: the exclusion constraint, not a read, decides who is free. */
+internal fun DayData.ignoringBookings() = copy(advisors = advisors.map { it.copy(booked = emptyList()) })
+

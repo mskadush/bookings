@@ -10,6 +10,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
+import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
@@ -30,66 +31,82 @@ class ActiveBody(val active: Boolean)
 @Serializable
 class IdBody(val id: Long)
 
-private suspend fun <T> ApplicationCall.write(db: Db, block: BranchTx.() -> T): T {
+private suspend fun <T> ApplicationCall.write(db: Db, clock: Clock, block: BranchTx.() -> T): T {
     val branchId = long("id")
+    staffFor(db, clock, branchId, manager = true)
     return blocking { db.inBranchTx(branchId, LockMode.EXCLUSIVE, block) }
 }
 
 private fun SpanBody.span() = Span(Instant.parse(from), Instant.parse(to))
 
-/** Staff routes that change a schedule. Each runs under the exclusive branch lock. */
-fun Route.scheduleRoutes(db: Db) {
+/** Manager routes that change a schedule. Each runs under the exclusive branch lock, then reconciles bookings. */
+fun Route.scheduleRoutes(db: Db, clock: Clock) {
     route("/staff/branches/{id}") {
         put("/opening-hours/{dow}") {
             val body = call.receive<HoursBody>()
             val day = DayOfWeek.of(call.long("dow").toInt())
             val hours = Hours(LocalTime.parse(body.open), LocalTime.parse(body.close))
-            call.write(db) { putOpeningHours(day, hours) }
+            call.write(db, clock) { putOpeningHours(day, hours) }
             call.respond(HttpStatusCode.NoContent)
         }
         post("/closures") {
             val body = call.receive<SpanBody>()
-            call.respond(HttpStatusCode.Created, IdBody(call.write(db) { addClosure(body.span(), body.reason) }))
+            val id = call.write(db, clock) {
+                addClosure(body.span(), body.reason).also { reconcile(clock.instant(), within = body.span()) }
+            }
+            call.respond(HttpStatusCode.Created, IdBody(id))
         }
         delete("/closures/{closure}") {
             val closureId = call.long("closure")
-            call.write(db) { removeClosure(closureId) }
+            call.write(db, clock) { removeClosure(closureId) }
             call.respond(HttpStatusCode.NoContent)
         }
-        advisorRoutes(db)
+        advisorRoutes(db, clock)
     }
 }
 
-private fun Route.advisorRoutes(db: Db) {
+private fun Route.advisorRoutes(db: Db, clock: Clock) {
     route("/advisors/{advisor}") {
         post("/shifts") {
             val body = call.receive<SpanBody>()
             val advisorId = call.long("advisor")
             val kind = ShiftKind.valueOf(body.kind)
-            call.respond(HttpStatusCode.Created, IdBody(call.write(db) { addShift(advisorId, body.span(), kind) }))
+            val id = call.write(db, clock) {
+                addShift(advisorId, body.span(), kind).also { reconcile(clock.instant(), advisorId) }
+            }
+            call.respond(HttpStatusCode.Created, IdBody(id))
         }
         delete("/shifts/{shift}") {
             val advisorId = call.long("advisor")
             val shiftId = call.long("shift")
-            call.write(db) { removeShift(advisorId, shiftId) }
+            call.write(db, clock) {
+                removeShift(advisorId, shiftId)
+                reconcile(clock.instant(), advisorId)
+            }
             call.respond(HttpStatusCode.NoContent)
         }
         put("/skills/{skill}") {
             val advisorId = call.long("advisor")
             val skillId = call.long("skill")
-            call.write(db) { grantSkill(advisorId, skillId) }
+            call.write(db, clock) { grantSkill(advisorId, skillId) }
             call.respond(HttpStatusCode.NoContent)
         }
         delete("/skills/{skill}") {
             val advisorId = call.long("advisor")
             val skillId = call.long("skill")
-            call.write(db) { revokeSkill(advisorId, skillId) }
+            call.write(db, clock) {
+                revokeSkill(advisorId, skillId)
+                reconcile(clock.instant(), advisorId)
+            }
             call.respond(HttpStatusCode.NoContent)
         }
         put("/active") {
             val body = call.receive<ActiveBody>()
             val advisorId = call.long("advisor")
-            call.write(db) { setActive(advisorId, body.active) }
+            call.write(db, clock) {
+                setActive(advisorId, body.active)
+                reconcile(clock.instant(), advisorId)
+            }
             call.respond(HttpStatusCode.NoContent)
         }
     }

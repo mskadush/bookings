@@ -1,5 +1,7 @@
 package booking
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.sql.Connection
 
 /** How a transaction holds the branch row. */
@@ -27,4 +29,22 @@ fun <T> Db.inBranchTx(branchId: Long, mode: LockMode, block: BranchTx.() -> T): 
     val found = c.query("SELECT id FROM branch WHERE id = ? ${mode.clause}", branchId) { it.getLong(1) }
     if (found.isEmpty()) throw ApiError.notFound("branch")
     BranchTx(c, branchId, mode).block()
+}
+
+/** Mail (when [mail]), audit and NOTIFY for one change, in the change's own transaction. */
+internal fun BranchTx.record(bookingId: Long, what: String, version: Int, who: String, mail: Boolean = true) {
+    val payload = buildJsonObject {
+        put("bookingId", bookingId)
+        put("branchId", branchId)
+        put("event", what)
+        put("version", version)
+    }.toString()
+    if (mail) {
+        conn.update(
+            "INSERT INTO outbox (booking_id, event, version, payload) VALUES (?, ?, ?, ?::jsonb)",
+            bookingId, what, version, payload,
+        )
+    }
+    conn.update("INSERT INTO audit (booking_id, who, what) VALUES (?, ?, ?)", bookingId, who, what)
+    conn.query("SELECT pg_notify(?, ?)", "branch_$branchId", payload) { it.getString(1) }
 }

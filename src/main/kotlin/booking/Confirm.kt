@@ -9,8 +9,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.SQLException
@@ -49,14 +47,14 @@ data class BookingView(
     val version: Int,
 )
 
-private fun ResultSet.booking() = BookingView(
+internal fun ResultSet.booking() = BookingView(
     getLong("id"), getLong("branch_id"), getLong("advisor_id"), getLong("type_id"),
     getObject("lo", OffsetDateTime::class.java).toInstant().toString(),
     getObject("hi", OffsetDateTime::class.java).toInstant().toString(),
     getObject("local_date", LocalDate::class.java).toString(), getString("status"), getInt("version"),
 )
 
-private fun conflict(code: String, times: List<Instant> = emptyList(), cause: Throwable? = null): ApiError {
+internal fun conflict(code: String, times: List<Instant> = emptyList(), cause: Throwable? = null): ApiError {
     val nearby = if (times.isEmpty()) emptyMap() else mapOf("nearby" to JsonArray(times.map { JsonPrimitive("$it") }))
     return ApiError(HttpStatusCode.Conflict, code, JsonObject(nearby), cause)
 }
@@ -83,7 +81,7 @@ fun Db.confirm(clock: Clock, who: Caller, req: ConfirmRequest): BookingView =
             val booking = day.freeAdvisors(slot)
                 .firstNotNullOfOrNull { tryInsert(customerId, it, type.id, slot, day.day) }
                 ?: throw conflict("slot_taken", nearbyTimes(type, branch, day, start, now))
-            record(booking, customerId)
+            record(booking.id, "CONFIRMED", booking.version, "customer:$customerId")
             booking
         }
     }
@@ -138,24 +136,6 @@ private fun BranchTx.tryInsert(
             else -> throw e
         }
     }
-}
-
-// Same transaction as the booking. pg_notify is delivered only if it commits.
-private fun BranchTx.record(booking: BookingView, customerId: Long) {
-    val payload = buildJsonObject {
-        put("bookingId", booking.id)
-        put("branchId", branchId)
-        put("event", "CONFIRMED")
-    }.toString()
-    conn.update(
-        "INSERT INTO outbox (booking_id, event, version, payload) VALUES (?, 'CONFIRMED', ?, ?::jsonb)",
-        booking.id, booking.version, payload,
-    )
-    conn.update(
-        "INSERT INTO audit (booking_id, who, what) VALUES (?, ?, 'CONFIRMED')",
-        booking.id, "customer:$customerId",
-    )
-    conn.query("SELECT pg_notify(?, ?)", "branch_$branchId", payload) { it.getString(1) }
 }
 
 /** `POST /bookings`: a replayed confirm answers 201 with the original booking. */

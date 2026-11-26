@@ -27,7 +27,8 @@ import kotlin.test.assertTrue
 private val ALGORITHM = Algorithm.HMAC256("test-secret")
 
 private fun token(issuer: String, subject: String): String =
-    JWT.create().withIssuer(issuer).withSubject(subject).withClaim("email", "$subject@example.com").sign(ALGORITHM)
+    JWT.create().withIssuer(issuer).withSubject(subject).withClaim("email", "$subject@example.com")
+        .withArrayClaim("roles", arrayOf("staff", "manager")).sign(ALGORITHM)
 
 private val customerAuth: AuthSetup = { verifier(JWT.require(ALGORITHM).withIssuer("customer").build()) }
 private val staffAuth: AuthSetup = { verifier(JWT.require(ALGORITHM).withIssuer("staff").build()) }
@@ -38,6 +39,14 @@ class RoutesTest {
     private val f = Fixture(db)
     private val customer = token("customer", "route-customer")
     private val staff = token("staff", "route-staff")
+
+    init {
+        db.exec(
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+                "VALUES ('route-staff', ?, '2029-01-01', '2031-01-01', 'manager')",
+            f.branchId,
+        )
+    }
 
     private fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         application { module(db, CLOCK, customerAuth, staffAuth) }
