@@ -1,6 +1,9 @@
 package booking
 
+import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.PreparedStatement
+import java.sql.ResultSet
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -41,6 +44,28 @@ object TestDb {
         DriverManager.getConnection(url).use { c -> sql.forEach { s -> c.createStatement().use { it.execute(s) } } }
     }
 }
+
+// Test-only raw JDBC: tests arrange and inspect rows without the production code under test.
+private fun PreparedStatement.bind(args: Array<out Comparable<*>>) {
+    args.forEachIndexed { i, a -> setObject(i + 1, if (a is Instant) a.atOffset(ZoneOffset.UTC) else a) }
+}
+
+/** Runs a query and maps every row. */
+fun <T> Connection.query(sql: String, vararg args: Comparable<*>, map: (ResultSet) -> T): List<T> =
+    prepareStatement(sql).use { ps ->
+        ps.bind(args)
+        ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
+    }
+
+/** Runs an INSERT, UPDATE or DELETE and returns the row count. */
+fun Connection.update(sql: String, vararg args: Comparable<*>): Int =
+    prepareStatement(sql).use { ps ->
+        ps.bind(args)
+        ps.executeUpdate()
+    }
+
+/** One pooled connection in autocommit mode. */
+fun <T> Db.read(block: (Connection) -> T): T = ds.connection.use(block)
 
 fun Db.insert(sql: String, vararg args: Comparable<*>): Long = read { c -> c.query(sql, *args) { it.getLong(1) }.single() }
 

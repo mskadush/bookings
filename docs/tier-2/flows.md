@@ -40,7 +40,7 @@ sequenceDiagram
 - Which writes: confirm, cancel, reschedule, status change, and every rule write (hours, closure, shift, leave, skill,
   advisor active, and their reconcile). All run through `inBranchTx`, which runs `Db.onBranchCommit` only after a commit; a
   rollback evicts nothing and sends no NOTIFY.
-- Rule writes send `{"event":"SCHEDULE"}` in `inBranchTx`; booking writes already send theirs in `record`.
+- Rule writes send `{"event":"SCHEDULE"}` in `inBranchTx`; booking writes already send theirs in `record`, and a rule write that displaces bookings also notifies through `reconcile`'s `record`. The hook list is on `Db` (`onBranchCommit`) and runs after Exposed's `transaction` returns, so a rollback (an exception out of the block) runs none.
 - The writer evicts itself before its response returns, so a customer's confirm followed by a refetch sees the booking. The
   other Ktor evicts when NOTIFY arrives, typically within milliseconds; the 1-minute TTL covers a lost NOTIFY.
 - LISTEN reconnect (Postgres failover): events may have been lost, so the whole cache is cleared, at the point the

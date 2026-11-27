@@ -52,7 +52,8 @@ class SseTest {
                 withTimeoutOrNull(QUIET) { flow.first { "-7" in it } }
             }
             val failure = runCatching {
-                db.tx { c ->
+                db.ds.connection.use { c ->
+                    c.autoCommit = false
                     c.query("SELECT pg_notify(?, ?)", "branch_${f.branchId}", """{"bookingId":-7}""") { it.getString(1) }
                     error("boom")
                 }

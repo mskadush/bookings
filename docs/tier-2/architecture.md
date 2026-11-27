@@ -33,6 +33,6 @@ eviction; the 1-minute TTL bounds that.
 |---|---|---|
 | Data placement | "No cache" | Cache is an in-process copy; Postgres stays the only source of truth, the cache can be lost and rebuilt |
 | Lock order | as Tier 1 | unchanged; eviction runs after the commit, outside the locks |
-| NOTIFY | `record` (booking changes) | + one `SCHEDULE` NOTIFY from `inBranchTx` in `EXCLUSIVE` mode (every rule write), so the other Ktor evicts |
+| NOTIFY | `record` (booking changes) | + one `SCHEDULE` NOTIFY from `inBranchTx` in `EXCLUSIVE` mode (every rule write, sent with `exec("SELECT pg_notify(?, ?)")` like `record`), so the other Ktor evicts even when nothing is displaced |
 | Pool | `DB_POOL_SIZE` 10 | env, set to the Postgres core count |
 | Seed | 50 branches | 800 (`infra/seed/tier2.sql`, not a migration, so Tier 1 tests keep their 50-branch seed) |

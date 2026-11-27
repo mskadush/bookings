@@ -17,9 +17,10 @@ data class DbConfig(val url: String, val user: String, val password: String, val
     }
 }
 
-/** HTTP port and the two token issuers with their key sets. */
+/** HTTP port, the token audience, and the two token issuers with their key sets. */
 data class ServerConfig(
     val port: Int,
+    val audience: String,
     val customerIssuer: String,
     val customerJwks: String,
     val staffIssuer: String,
@@ -28,6 +29,7 @@ data class ServerConfig(
     companion object {
         fun fromEnv(env: Map<String, String> = System.getenv()) = ServerConfig(
             port = env["PORT"]?.toInt() ?: DEFAULT_PORT,
+            audience = env["TOKEN_AUDIENCE"] ?: "booking",
             customerIssuer = env.required("CUSTOMER_ISSUER"),
             customerJwks = env.required("CUSTOMER_JWKS_URL"),
             staffIssuer = env.required("STAFF_ISSUER"),

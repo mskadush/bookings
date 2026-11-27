@@ -30,7 +30,10 @@ private fun Connection.applyMigration(name: String, sql: String) {
     var committed = false
     try {
         createStatement().use { it.execute(sql) }
-        update("INSERT INTO schema_migration (version) VALUES (?)", name)
+        prepareStatement("INSERT INTO schema_migration (version) VALUES (?)").use {
+            it.setString(1, name)
+            it.executeUpdate()
+        }
         commit()
         committed = true
     } finally {
@@ -44,8 +47,12 @@ fun Db.migrate() = ds.connection.use { c ->
     // Two API instances may start together; the advisory lock makes one wait.
     c.createStatement().use { it.execute("SELECT pg_advisory_lock($LOCK_KEY)") }
     try {
-        c.update("CREATE TABLE IF NOT EXISTS schema_migration (version text PRIMARY KEY)")
-        val done = c.query("SELECT version FROM schema_migration") { it.getString(1) }.toSet()
+        c.createStatement().use { it.execute("CREATE TABLE IF NOT EXISTS schema_migration (version text PRIMARY KEY)") }
+        val done = c.createStatement().use { st ->
+            st.executeQuery("SELECT version FROM schema_migration").use { rs ->
+                generateSequence { if (rs.next()) rs.getString(1) else null }.toSet()
+            }
+        }
         migrationSql().filterKeys { it !in done }.forEach { (name, sql) -> c.applyMigration(name, sql) }
     } finally {
         c.createStatement().use { it.execute("SELECT pg_advisory_unlock($LOCK_KEY)") }
