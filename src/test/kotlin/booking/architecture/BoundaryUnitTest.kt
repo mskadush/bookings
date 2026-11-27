@@ -45,7 +45,7 @@ private val LOG_NOISE = Regex("\\blog\\.(info|debug)\\b")
 private val VERB = Regex("^\\s*(get|post|put|delete)<\\w+>\\(")
 private val VERB_WITH_ACCESS = Regex("^\\s*(get|post|put|delete)<\\w+>\\(.+?,\\s*\"[a-z-]+:[a-z-]+\"")
 private val ROUTING_BUILDERS = Regex("^io\\.ktor\\.server\\.routing\\.(get|post|put|delete)$")
-private val CTX_FIRST = Regex("suspend fun (\\w+)\\((?!ctx: RequestContext)")
+private val CTX_FIRST = Regex("suspend fun (\\w+)\\((?!\\s*ctx: RequestContext)")
 private val MUTATING_SERVICES =
     setOf("AdvisorService", "ScheduleService", "BookingChangeService", "BookingConfirmService")
 private val SYSTEM_ENTRY_POINTS = setOf("OutboxMain", "BookingListener")
@@ -66,10 +66,11 @@ private fun platformImportsModules() =
     main.filter { "/platform/" in it.path && it.name !in PLATFORM_MAY_IMPORT_MODULES }
         .filter { f -> f.importNames().any { it.startsWith("booking.modules") } }.map { it.name }
 
-private fun domainDataOutsideModels() = main.filter { it.inLayer("domain") }.flatMap { f ->
-    f.classes(includeNested = false).filter { !DOMAIN_CLASSES.matches(it.name) }.map { "${f.name}: ${it.name}" }
-} + main.filter { it.inLayer("domain") || it.inLayer("inbound") || it.inLayer("outbound") }
-    .filter { f -> f.code().any { it.trimStart().startsWith("data class") } }.map { "${it.name}: data class" }
+private fun domainDataOutsideModels() =
+    main.filter { it.inLayer("domain") && !it.inLayer("domain/models") }.flatMap { f ->
+        f.classes(includeNested = false).filter { !DOMAIN_CLASSES.matches(it.name) }.map { "${f.name}: ${it.name}" }
+    } + main.filter { it.inLayer("domain") || it.inLayer("inbound") || it.inLayer("outbound") }
+        .filter { f -> f.code().any { it.trimStart().startsWith("data class") } }.map { "${it.name}: data class" }
 
 private fun driverImports(files: List<KoFileDeclaration>, extra: List<String> = emptyList()) = files.flatMap { f ->
     f.importNames().filter { n -> (DRIVERS + extra).any { n.startsWith(it) } }.map { "${f.name}: $it" }
