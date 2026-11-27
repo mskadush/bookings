@@ -1,19 +1,31 @@
 package booking.outbox
 
+import booking.Bookings
+import booking.Customers
 import booking.Db
-import booking.query
-import booking.update
+import booking.Outbox
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
-import java.time.OffsetDateTime
+import java.time.Instant
+import kotlin.math.min
 
 private const val BATCH = 50
 private const val OK_FROM = 200
@@ -21,19 +33,13 @@ private const val OK_TO = 299
 private const val REQUEST_SECONDS = 10L
 private val LOG = System.getLogger("booking.outbox")
 
-private const val CLAIM_SQL = """
-    SELECT o.id, o.event, lower(b.period) AS start, c.email
-    FROM outbox o JOIN booking b ON b.id = o.booking_id JOIN customer c ON c.id = b.customer_id
-    WHERE o.sent_at IS NULL AND o.next_attempt_at <= now()
-    ORDER BY o.id LIMIT $BATCH FOR UPDATE OF o SKIP LOCKED"""
-private const val BACKOFF_SQL = """
-    UPDATE outbox SET attempts = attempts + 1,
-        next_attempt_at = now() + interval '1 second' * least(power(2, attempts), 600) WHERE id = ?"""
+private const val MAX_BACKOFF_SECONDS = 600L
+private const val PRUNE_DAYS = 30L
 
 /** Where and as whom mail goes: the SendGrid base URL, API key and sender address. */
 class MailConfig(val baseUrl: String, val apiKey: String, val from: String)
 
-private class Pending(val id: Long, val event: String, val start: OffsetDateTime, val email: String)
+private class Pending(val id: Long, val event: String, val start: Instant, val email: String, val attempts: Int)
 
 private val SUBJECTS = mapOf(
     "CONFIRMED" to "Your booking is confirmed",
@@ -55,20 +61,39 @@ class OutboxWorker(
     private val http: HttpClient = HttpClient.newHttpClient(),
 ) {
     /** Claims one batch and tries each row. Returns how many rows it claimed. */
-    fun runOnce(): Int = db.tx { c ->
-        val rows = c.query(CLAIM_SQL) {
-            val start = it.getObject("start", OffsetDateTime::class.java)
-            Pending(it.getLong("id"), it.getString("event"), start, it.getString("email"))
-        }
+    fun runOnce(): Int = db.tx {
+        val rows = Outbox.join(Bookings, JoinType.INNER, Outbox.bookingId, Bookings.id)
+            .join(Customers, JoinType.INNER, Bookings.customerId, Customers.id)
+            .selectAll()
+            .where { Outbox.sentAt.isNull() and (Outbox.nextAttemptAt lessEq Instant.now()) }
+            .orderBy(Outbox.id)
+            .limit(BATCH)
+            .forUpdate(ForUpdateOption.PostgreSQL.ForUpdate(ForUpdateOption.PostgreSQL.MODE.SKIP_LOCKED, Outbox))
+            .map {
+                Pending(
+                    it[Outbox.id], it[Outbox.event], it[Bookings.period].start, it[Customers.email],
+                    it[Outbox.attempts],
+                )
+            }
         for (row in rows) {
-            val sql = if (send(row)) "UPDATE outbox SET sent_at = now() WHERE id = ?" else BACKOFF_SQL
-            c.update(sql, row.id)
+            val sent = send(row)
+            Outbox.update({ Outbox.id eq row.id }) {
+                if (sent) {
+                    it[sentAt] = Instant.now()
+                } else {
+                    it[attempts] = row.attempts + 1
+                    it[nextAttemptAt] = Instant.now().plusSeconds(backoffSeconds(row.attempts))
+                }
+            }
         }
         rows.size
     }
 
     /** Deletes rows sent more than 30 days ago. */
-    fun prune(): Int = db.read { it.update("DELETE FROM outbox WHERE sent_at < now() - interval '30 days'") }
+    fun prune(): Int = db.tx { Outbox.deleteWhere { sentAt less Instant.now().minus(Duration.ofDays(PRUNE_DAYS)) } }
+
+    // 1, 2, 4 ... seconds, capped.
+    private fun backoffSeconds(attempts: Int) = min(1L shl min(attempts, Long.SIZE_BITS - 2), MAX_BACKOFF_SECONDS)
 
     private fun send(row: Pending): Boolean {
         val request = HttpRequest.newBuilder(URI("${mail.baseUrl.trimEnd('/')}/v3/mail/send"))
@@ -90,7 +115,7 @@ class OutboxWorker(
         val to = buildJsonObject { put("email", row.email) }
         val content = buildJsonObject {
             put("type", "text/plain")
-            put("value", "$subject. Appointment time: ${row.start.toInstant()}.")
+            put("value", "$subject. Appointment time: ${row.start}.")
         }
         return buildJsonObject {
             put("personalizations", JsonArray(listOf(buildJsonObject { put("to", JsonArray(listOf(to))) })))

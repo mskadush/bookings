@@ -40,8 +40,15 @@ class RedisCommit(private val redis: Redis) : (Long, List<String>) -> Unit {
  *
  * Redis lets many Ktor instances share events without each holding a listening database connection. The
  * subscription reopens after any failure and every (re)subscribe sends RESYNC, as the Postgres source does.
+ *
+ * It is also the eviction channel of the cache's first level: [onChange] gets the branch of every message, which
+ * [RedisCommit] publishes only after it deleted the shared entry; null after a (re)subscribe, when messages may
+ * have been lost.
  */
-class RedisBranchEvents(private val redis: Redis) : EventSource {
+class RedisBranchEvents(
+    private val redis: Redis,
+    private val onChange: (branchId: Long?) -> Unit = {},
+) : EventSource {
     private val flows = ConcurrentHashMap<Long, MutableSharedFlow<String>>()
 
     @Volatile private var running = true
@@ -78,12 +85,15 @@ class RedisBranchEvents(private val redis: Redis) : EventSource {
 
     private inner class Listener : JedisPubSub() {
         override fun onPSubscribe(pattern: String?, subscribedChannels: Int) {
+            onChange(null)
             flows.values.forEach { it.tryEmit(RESYNC) }
         }
 
         override fun onPMessage(pattern: String?, channel: String?, message: String?) {
             val id = channel?.removePrefix(PREFIX)?.toLongOrNull()
-            if (id != null && message != null) flow(id).tryEmit(message)
+            if (id == null || message == null) return
+            onChange(id)
+            flow(id).tryEmit(message)
         }
     }
 }

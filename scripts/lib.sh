@@ -9,7 +9,7 @@ BASE=${BASE:-http://127.0.0.1:8000}
 API_HOST=${API_HOST:-api.localhost}
 IDP=${IDP:-http://127.0.0.1:8081}
 WM=${WM:-http://127.0.0.1:$(rv WIREMOCK_PORT)}
-PGCONN=${PGCONN:-host=127.0.0.1,127.0.0.1 port=$(rv PG1_PORT),$(rv PG2_PORT) user=postgres dbname=booking password=${PG_PASSWORD:-booking-local} target_session_attrs=read-write connect_timeout=3}
+PGCONN=${PGCONN:-host=127.0.0.1,127.0.0.1,127.0.0.1 port=$(rv PG1_PORT),$(rv PG2_PORT),$(rv PG3_PORT) user=postgres dbname=booking password=${PG_PASSWORD:-booking-local} target_session_attrs=read-write connect_timeout=3}
 # rc ARGS -> docker compose for this region's project
 rc() { docker compose -p "booking-$REGION" -f "$ROOT/compose.yaml" --env-file "$ROOT/.env" --env-file "$ROOT/infra/regions/$REGION.env" "$@"; }
 # idp_issuer KIND -> mock-idp issuer id of this bank (customer, staff; customer-de, staff-de)

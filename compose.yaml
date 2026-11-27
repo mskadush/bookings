@@ -20,6 +20,7 @@ x-pgenv: &pgenv
         retry_timeout: 5
         synchronous_mode: true
         synchronous_mode_strict: false
+        synchronous_node_count: 1
 x-sentinel: &sentinel
   <<: *base
   image: redis:7.4.2
@@ -35,7 +36,7 @@ x-appenv: &appenv
   DB_URL: ${DB_URL}
   DB_USER: ${DB_USER}
   DB_PASSWORD: ${PG_PASSWORD}
-  DB_POOL_SIZE: "10"
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10} # Tier 2: set to the Postgres core count
   PORT: "8080"
   CUSTOMER_ISSUER: ${CUSTOMER_ISSUER}
   CUSTOMER_JWKS_URL: ${CUSTOMER_JWKS_URL}
@@ -94,13 +95,13 @@ services:
       - --ping=true
       - --providers.docker.network=booking-${REGION}_default
       - --providers.docker.constraints=Label(`com.docker.compose.project`,`booking-${REGION}`)
-    ports: ["${TRAEFIK_PORT}:80"]
+    ports: ["127.0.0.1:${TRAEFIK_PORT}:80"]
     networks:
       default:
         aliases: [traefik]
       edge:
         aliases: ["traefik-${REGION}"]
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    volumes: ["${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro"]
     healthcheck: { test: ["CMD", "traefik", "healthcheck", "--ping"], interval: 5s, timeout: 3s, retries: 5 }
   etcd1:
     <<: *base
@@ -134,7 +135,7 @@ services:
     image: *spilo
     hostname: pg1
     environment: *pgenv
-    ports: ["${PG1_PORT}:5432", "${PG1_API_PORT}:8008"]
+    ports: ["127.0.0.1:${PG1_PORT}:5432", "127.0.0.1:${PG1_API_PORT}:8008"]
     volumes: ["pg1-data:/home/postgres/pgdata"]
     depends_on:
       etcd1: { condition: service_healthy }
@@ -146,8 +147,20 @@ services:
     image: *spilo
     hostname: pg2
     environment: *pgenv
-    ports: ["${PG2_PORT}:5432", "${PG2_API_PORT}:8008"]
+    ports: ["127.0.0.1:${PG2_PORT}:5432", "127.0.0.1:${PG2_API_PORT}:8008"]
     volumes: ["pg2-data:/home/postgres/pgdata"]
+    depends_on:
+      etcd1: { condition: service_healthy }
+      etcd2: { condition: service_healthy }
+      etcd3: { condition: service_healthy }
+    healthcheck: { test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8008/health"], interval: 5s, timeout: 3s, retries: 20, start_period: 30s }
+  pg3:
+    <<: *base
+    image: *spilo
+    hostname: pg3
+    environment: *pgenv
+    ports: ["127.0.0.1:${PG3_PORT}:5432", "127.0.0.1:${PG3_API_PORT}:8008"]
+    volumes: ["pg3-data:/home/postgres/pgdata"]
     depends_on:
       etcd1: { condition: service_healthy }
       etcd2: { condition: service_healthy }
@@ -160,18 +173,19 @@ services:
     command:
       - |
         export PGPASSWORD=$$PG_PASSWORD
-        until psql "host=pg1,pg2 port=5432 user=postgres dbname=postgres target_session_attrs=read-write connect_timeout=3" -Atc "select 1" >/dev/null 2>&1; do sleep 2; done
-        C="host=pg1,pg2 port=5432 user=postgres dbname=postgres target_session_attrs=read-write"
+        until psql "host=pg1,pg2,pg3 port=5432 user=postgres dbname=postgres target_session_attrs=read-write connect_timeout=3" -Atc "select 1" >/dev/null 2>&1; do sleep 2; done
+        C="host=pg1,pg2,pg3 port=5432 user=postgres dbname=postgres target_session_attrs=read-write"
         psql "$$C" -Atc "select 1 from pg_database where datname='booking'" | grep -q 1 || psql "$$C" -c "create database booking"
     environment: { PG_PASSWORD: "${PG_PASSWORD}" }
     depends_on:
       pg1: { condition: service_healthy }
       pg2: { condition: service_healthy }
+      pg3: { condition: service_healthy }
   wiremock:
     <<: *base
     image: wiremock/wiremock:3.10.0
     volumes: ["./infra/wiremock/mappings:/home/wiremock/mappings:ro"]
-    ports: ["${WIREMOCK_PORT}:8080"]
+    ports: ["127.0.0.1:${WIREMOCK_PORT}:8080"]
     healthcheck: { test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/__admin/health"], interval: 5s, timeout: 3s, retries: 10 }
   api1:
     <<: *app
@@ -248,7 +262,7 @@ services:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
-    ports: ["${PROMETHEUS_PORT}:9090"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT}:9090"]
     networks:
       default:
       edge:
@@ -260,7 +274,7 @@ services:
     user: root
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes: ["./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro", "loki-data:/loki"]
-    ports: ["${LOKI_PORT}:3100"]
+    ports: ["127.0.0.1:${LOKI_PORT}:3100"]
     networks:
       default:
       edge:
@@ -272,7 +286,7 @@ services:
     user: root
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes: ["./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro", "tempo-data:/var/tempo"]
-    ports: ["${TEMPO_PORT}:3200"]
+    ports: ["127.0.0.1:${TEMPO_PORT}:3200"]
     networks:
       default:
       edge:
@@ -285,6 +299,7 @@ networks:
 volumes:
   pg1-data:
   pg2-data:
+  pg3-data:
   prometheus-data:
   loki-data:
   tempo-data:

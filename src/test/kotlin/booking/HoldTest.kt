@@ -164,4 +164,41 @@ class HoldTest {
         f.closure(f.at(TUESDAY, 9), f.at(TUESDAY, 10))
         refused(HttpStatusCode.Conflict, "hold_lost") { db.confirmHold(EVE, hold.bookingId, hold.version, who.subject) }
     }
+
+    @Test
+    fun `a direct confirm of the customer's own live hold confirms that row, not a HELD replay`() {
+        val f = scarce(db)
+        val who = caller(1)
+        val hold = assertNotNull(f.hold(who))
+        val nine = ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, 9).toString())
+        val view = db.confirm(EVE, who, nine)
+        assertEquals(listOf(hold.bookingId, "CONFIRMED", hold.version + 1), listOf(view.id, view.status, view.version))
+        assertEquals("CONFIRMED", status(hold.bookingId))
+        assertEquals(1, db.count("SELECT count(*) FROM outbox WHERE booking_id = ? AND event = 'CONFIRMED'", hold.bookingId))
+        assertEquals(view, db.confirm(EVE, who, nine), "the replay of a confirmed booking")
+        assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
+    }
+
+    @Test
+    fun `a direct confirm of a different time while the hold is live is one_booking_per_day`() {
+        val f = scarce(db)
+        val who = caller(1)
+        f.hold(who)
+        refused(HttpStatusCode.Conflict, "one_booking_per_day") {
+            db.confirm(EVE, who, ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, 9, 30).toString()))
+        }
+    }
+
+    @Test
+    fun `a direct confirm after the hold lapsed cancels it and books afresh`() {
+        val f = scarce(db)
+        val who = caller(1)
+        val hold = assertNotNull(f.hold(who))
+        val late = Clock.fixed(EVE.instant().plus(HOLD).plusSeconds(1), ZoneOffset.UTC)
+        val view = db.confirm(late, who, ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, 9).toString()))
+        assertEquals("CONFIRMED", view.status)
+        assertEquals(false, view.id == hold.bookingId)
+        assertEquals("CANCELLED", status(hold.bookingId))
+        assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ? AND status = 'CONFIRMED'", f.branchId))
+    }
 }

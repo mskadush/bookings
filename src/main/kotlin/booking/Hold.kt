@@ -2,26 +2,25 @@ package booking
 
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.Serializable
-import java.sql.SQLException
+import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 
-private const val EXCLUSION_VIOLATION = "23P01"
-private const val UNIQUE_VIOLATION = "23505"
 private const val SHORTEST_MINUTES = 30L
 private const val LOOKAHEAD_DAYS = 3L
-
-private const val INSERT_HELD = """
-    INSERT INTO booking (customer_id, advisor_id, branch_id, type_id, period, local_date, status, hold_expires_at)
-    VALUES (?, ?, ?, ?, tstzrange(?, ?, '[)'), ?, 'HELD', ?) RETURNING id"""
-private const val EXPIRED_HELD = """
-    UPDATE booking SET status = 'CANCELLED', hold_expires_at = NULL, version = version + 1
-    WHERE id IN (
-        SELECT id FROM booking WHERE branch_id = ? AND status = 'HELD' AND hold_expires_at <= ? ORDER BY id FOR UPDATE)
-    RETURNING id, version"""
 
 /** What a waiting customer wants: a type of appointment on a local day. The server picks the time. */
 data class Want(val typeId: Long, val day: LocalDate)
@@ -30,12 +29,22 @@ data class Want(val typeId: Long, val day: LocalDate)
 @Serializable
 data class Admission(val bookingId: Long, val version: Int, val expiresAt: String)
 
+/** A HELD booking as read: the view and when its hold ends. */
+internal class Held(val view: BookingView, val expires: Instant?) {
+    /** True while the hold has not run out at [now]. */
+    fun live(now: Instant) = expires != null && expires > now
+}
+
+internal fun ResultRow.held() = Held(booking(), this[Bookings.holdExpiresAt])
+
 /** The customer row for a login, created on first sight. Waiting-room joins need it before any booking exists. */
-fun Db.ensureCustomer(who: Caller) = read { c ->
-    c.update(
-        "INSERT INTO customer (external_subject, email) VALUES (?, ?) ON CONFLICT (external_subject) DO NOTHING",
-        who.subject, who.email,
-    )
+fun Db.ensureCustomer(who: Caller) {
+    tx {
+        Customers.insertIgnore {
+            it[externalSubject] = who.subject
+            it[email] = who.email
+        }
+    }
 }
 
 /**
@@ -47,12 +56,11 @@ fun Db.ensureCustomer(who: Caller) = read { c ->
  */
 fun Db.hold(clock: Clock, ttl: Duration, branchId: Long, subject: String, want: Want): Admission? =
     inBranchTx(branchId, LockMode.SHARED) {
-        val type = conn.appointmentType(want.typeId)
-        val customerId = conn.query("SELECT id FROM customer WHERE external_subject = ? FOR UPDATE", subject) {
-            it.getLong(1)
-        }.firstOrNull() ?: throw ApiError.notFound("customer")
-        val branch = conn.branchInfo(branchId)
-        val day = conn.loadDay(branchId, type.skillId, branch, want.day)
+        val type = appointmentType(want.typeId)
+        val customerId = Customers.select(Customers.id).where { Customers.externalSubject eq subject }
+            .forUpdate(ForUpdateOption.ForUpdate).firstOrNull()?.get(Customers.id)
+            ?: throw ApiError.notFound("customer")
+        val day = loadDay(branchId, type.skillId, branchInfo(branchId), want.day)
         val now = clock.instant()
         val length = Duration.ofMinutes(type.durationMinutes.toLong())
         val expires = now.plus(ttl)
@@ -70,21 +78,25 @@ private fun BranchTx.tryHold(
     slot: Span,
     day: LocalDate,
     expires: Instant,
-): Admission? {
-    val savepoint = conn.setSavepoint()
-    return try {
-        val id = conn.query(
-            INSERT_HELD, customerId, advisorId, branchId, typeId, slot.start, slot.end, day, expires,
-        ) { it.getLong("id") }.single()
-        conn.releaseSavepoint(savepoint)
-        Admission(id, 1, "$expires")
-    } catch (e: SQLException) {
-        conn.rollback(savepoint)
-        when (e.sqlState) {
-            EXCLUSION_VIOLATION -> null
-            UNIQUE_VIOLATION -> throw conflict("one_booking_per_day", cause = e)
-            else -> throw e
-        }
+): Admission? = try {
+    val id = attempt {
+        Bookings.insert {
+            it[Bookings.customerId] = customerId
+            it[Bookings.advisorId] = advisorId
+            it[Bookings.branchId] = this@tryHold.branchId
+            it[Bookings.typeId] = typeId
+            it[period] = slot
+            it[localDate] = day
+            it[status] = "HELD"
+            it[holdExpiresAt] = expires
+        }[Bookings.id]
+    }
+    Admission(id, 1, "$expires")
+} catch (e: ExposedSQLException) {
+    when (e.violation) {
+        Violation.OVERLAP -> null
+        Violation.UNIQUE -> throw conflict("one_booking_per_day", cause = e)
+        else -> throw e
     }
 }
 
@@ -96,51 +108,84 @@ private fun BranchTx.tryHold(
  */
 fun Db.confirmHold(clock: Clock, id: Long, version: Int, subject: String): BookingView =
     inBranchTx(branchOf(id), LockMode.SHARED) {
-        val row = conn.query("$ROW_SQL WHERE b.id = ? AND b.branch_id = ? FOR UPDATE OF b", id, branchId) { it.row() }
-            .firstOrNull()?.takeIf { it.subject == subject } ?: throw ApiError.notFound("booking")
-        val expires = conn.query("SELECT hold_expires_at FROM booking WHERE id = ?", id) {
-            it.getObject(1, OffsetDateTime::class.java)?.toInstant()
-        }.single()
+        val found = BOOKING_ROWS.selectAll().where { (Bookings.id eq id) and (Bookings.branchId eq branchId) }
+            .forUpdate(LOCK_BOOKING).firstOrNull()?.takeIf { it[Customers.externalSubject] == subject }
+            ?: throw ApiError.notFound("booking")
+        val row = found.row()
+        val held = found.held()
         val refusal = when {
             row.view.version != version -> "stale_version"
             row.view.status != "HELD" -> "not_held"
-            expires == null || expires <= clock.instant() -> "hold_expired"
+            !held.live(clock.instant()) -> "hold_expired"
             else -> null
         }
         if (refusal != null) throw ApiError(HttpStatusCode.Conflict, refusal)
-        val day = conn.loadDay(branchId, row.skillId, conn.branchInfo(branchId), row.day)
+        val day = loadDay(branchId, row.skillId, branchInfo(branchId), row.day)
         if (row.view.advisorId !in day.ignoringBookings().freeAdvisors(row.slot)) {
             throw ApiError(HttpStatusCode.Conflict, "hold_lost")
         }
-        val next = version + 1
-        val rows = conn.update(
-            "UPDATE booking SET status = 'CONFIRMED', hold_expires_at = NULL, version = version + 1 " +
-                "WHERE id = ? AND version = ?",
-            id, version,
-        )
-        check(rows == 1) { "hold changed under its row lock" }
-        record(id, "CONFIRMED", next, "customer:${row.subject}")
-        row.view.copy(status = "CONFIRMED", version = next)
+        promote(row.view, "customer:$subject")
     }
+
+/**
+ * The customer's own HELD booking met by a direct confirm for the same day. Returns the CONFIRMED booking when the
+ * hold is the same request, still live and its advisor still [free]; throws 409 `one_booking_per_day` when it is live
+ * but a different request. Otherwise the hold is dead: it is cancelled, and null says "book afresh".
+ */
+internal fun BranchTx.settleHold(held: Held, same: Boolean, free: List<Long>, now: Instant, who: String): BookingView? {
+    if (held.live(now) && !same) throw conflict("one_booking_per_day")
+    if (held.live(now) && held.view.advisorId in free) return promote(held.view, who)
+    cancelHold(held.view, "system:hold-expired")
+    return null
+}
+
+// HELD to CONFIRMED under the booking row lock the caller holds. A moved version means someone else changed the row.
+private fun BranchTx.promote(view: BookingView, who: String): BookingView {
+    val next = view.version + 1
+    val rows = Bookings.update({ (Bookings.id eq view.id) and (Bookings.version eq view.version) }) {
+        it[status] = "CONFIRMED"
+        it[holdExpiresAt] = null
+        it[version] = next
+    }
+    if (rows != 1) throw ApiError(HttpStatusCode.Conflict, "stale_version")
+    record(view.id, "CONFIRMED", next, who)
+    return view.copy(status = "CONFIRMED", version = next)
+}
+
+// HELD to CANCELLED, which frees the time and the day. No mail: the customer never confirmed.
+private fun BranchTx.cancelHold(view: BookingView, who: String) {
+    val next = view.version + 1
+    Bookings.update({ (Bookings.id eq view.id) and (Bookings.version eq view.version) }) {
+        it[status] = "CANCELLED"
+        it[holdExpiresAt] = null
+        it[version] = next
+    }
+    record(view.id, "CANCELLED", next, who, mail = false)
+}
 
 /**
  * Flips every hold that expired at or before [now] to CANCELLED, freeing its time. Returns how many.
  *
- * The UPDATE locks the rows it flips, so two sweepers (one per outbox worker) never flip the same hold twice, and a
- * confirm racing the sweep either wins the row lock (then the hold is no longer expired for the sweep) or loses it.
- * No mail: the customer never confirmed.
+ * Rows are locked in id order, so two sweepers (one per outbox worker) never deadlock or flip a hold twice, and a
+ * confirm racing the sweep either wins the row lock (then the hold is live to it) or loses it. No mail.
  */
 fun Db.sweepExpiredHolds(now: Instant): Int {
-    val branches = read { c ->
-        c.query("SELECT DISTINCT branch_id FROM booking WHERE status = 'HELD' AND hold_expires_at <= ?", now) {
-            it.getLong(1)
-        }
+    val branches = tx {
+        Bookings.select(Bookings.branchId)
+            .where { (Bookings.status eq "HELD") and (Bookings.holdExpiresAt lessEq now) }
+            .withDistinct().map { it[Bookings.branchId] }
     }
     return branches.sumOf { branch ->
         inBranchTx(branch, LockMode.SHARED) {
-            val flipped = conn.query(EXPIRED_HELD, branch, now) { it.getLong("id") to it.getInt("version") }
-            flipped.forEach { (id, version) -> record(id, "CANCELLED", version, "system:hold-sweeper", mail = false) }
-            flipped.size
+            val due = Bookings.selectAll()
+                .where {
+                    (Bookings.branchId eq branch) and (Bookings.status eq "HELD") and
+                        (Bookings.holdExpiresAt lessEq now)
+                }
+                .orderBy(Bookings.id).forUpdate(LOCK_BOOKING)
+                .map { it.booking() }
+            due.forEach { cancelHold(it, "system:hold-sweeper") }
+            due.size
         }
     }
 }
@@ -149,19 +194,18 @@ fun Db.sweepExpiredHolds(now: Instant): Int {
  * Free (advisor, 30-minute start) pairs of the branch over the next days: the "free slots" the waiting room is
  * measured against. A 30-minute start is the finest grain, so a longer type needs fewer.
  */
-fun Db.freeSlots(clock: Clock, branchId: Long): Long = read { c ->
-    val branch = c.branchInfo(branchId)
+fun Db.freeSlots(clock: Clock, branchId: Long): Long = tx {
+    val branch = branchInfo(branchId)
     val now = clock.instant()
     val today = now.atZone(branch.zone).toLocalDate()
-    val skills = c.query(
-        "SELECT DISTINCT k.skill_id FROM advisor a JOIN advisor_skill k ON k.advisor_id = a.id " +
-            "WHERE a.branch_id = ? AND a.active",
-        branchId,
-    ) { it.getLong(1) }
+    val skills = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
+        .select(AdvisorSkills.skillId)
+        .where { (Advisors.branchId eq branchId) and (Advisors.active eq true) }
+        .withDistinct().map { it[AdvisorSkills.skillId] }
     val length = Duration.ofMinutes(SHORTEST_MINUTES)
     skills.sumOf { skill ->
         (0 until LOOKAHEAD_DAYS).sumOf { offset ->
-            val day = c.loadDay(branchId, skill, branch, today.plusDays(offset))
+            val day = loadDay(branchId, skill, branch, today.plusDays(offset))
             day.freeStarts(length, now).sumOf { day.freeAdvisors(Span(it, it.plus(length))).size.toLong() }
         }
     }

@@ -17,15 +17,6 @@ interface ConfirmGate {
 
     /** Runs a confirm attempt and counts it, and a 409 `slot_taken` as a conflict. */
     suspend fun <T> observe(branchId: Long, attempt: suspend () -> T): T
-
-    companion object {
-        /** No waiting room: every confirm goes straight through. Tier 1 behaviour. */
-        val OPEN = object : ConfirmGate {
-            override suspend fun before(branchId: Long) = Unit
-
-            override suspend fun <T> observe(branchId: Long, attempt: suspend () -> T): T = attempt()
-        }
-    }
 }
 
 /** A customer's place with a branch's waiting room. */
@@ -72,19 +63,6 @@ class WaitingRoom(private val store: RoomStore) : ConfirmGate {
             position != null -> RoomStatus(active, "QUEUED", position)
             else -> RoomStatus(active, "NOT_QUEUED")
         }
-    }
-}
-
-/** Counts every picker view of a branch before asking the real cache. */
-class CountingCache(private val inner: FreeTimesCache, private val room: WaitingRoom) : FreeTimesCache {
-    override suspend fun get(
-        branchId: Long,
-        typeId: Long,
-        day: LocalDate,
-        load: suspend () -> FreeTimesResponse,
-    ): FreeTimesResponse {
-        blocking { room.viewed(branchId) }
-        return inner.get(branchId, typeId, day, load)
     }
 }
 

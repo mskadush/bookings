@@ -18,16 +18,16 @@ typealias AuthSetup = JWTAuthenticationProvider.Config.() -> Unit
 /** The customer behind a verified token. */
 class Caller(val subject: String, val email: String)
 
-/** Verifies tokens against a JWKS endpoint and an issuer name. */
-fun jwks(issuer: String, url: String): AuthSetup = {
-    verifier(JwkProviderBuilder(URI(url).toURL()).build(), issuer)
+/** Verifies tokens against a JWKS endpoint, an issuer name and the audience this API answers to. */
+fun jwks(issuer: String, url: String, audience: String): AuthSetup = {
+    verifier(JwkProviderBuilder(URI(url).toURL()).build(), issuer) { withAudience(audience) }
 }
 
 /**
  * Two providers: bank customers and Entra staff. Branch-level staff checks are plan item W7.
  * With [tenants], a token whose tenant is not homed in this region is not authenticated.
  */
-fun Application.installAuth(customer: AuthSetup, staff: AuthSetup, tenants: TenantGuard? = null) {
+fun Application.installAuth(customer: AuthSetup, staff: AuthSetup, tenants: TenantGuard?) {
     install(Authentication) {
         jwt("customer") {
             customer()

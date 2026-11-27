@@ -55,3 +55,9 @@ class MemoryRoomStore : RoomStore {
     /** Forgets the counters, as the 30-second window does once traffic stops. */
     fun calm(branchId: Long) = Hit.entries.forEach { hits.remove(branchId to it) }
 }
+
+/** The Tier 3 wiring over Postgres NOTIFY and an in-process cache: what route tests need beside the room. */
+fun testTier3(db: Db, room: WaitingRoom = WaitingRoom(MemoryRoomStore()), tenants: TenantGuard? = null): Tier3 {
+    val cache = FreeTimesCache()
+    return Tier3(BranchEvents(db.cfg) { id -> if (id == null) cache.clear() else cache.evict(id) }, cache, room, tenants)
+}

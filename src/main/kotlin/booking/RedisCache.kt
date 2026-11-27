@@ -1,59 +1,97 @@
 package booking
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import redis.clients.jedis.args.ExpiryOption
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 internal const val FREE_PREFIX = "free:"
 private const val TTL_SECONDS = 60L
+private val LOG = System.getLogger("booking.redis.cache")
 
-/** The picker's free-time answers, cached per branch, type and day. A stale answer is safe: confirm re-checks. */
-interface FreeTimesCache {
-    /** The cached answer, or [load] and cache it. */
-    suspend fun get(
-        branchId: Long,
-        typeId: Long,
-        day: LocalDate,
-        load: suspend () -> FreeTimesResponse,
-    ): FreeTimesResponse
+/** The second level behind [FreeTimesCache]: shared by every Ktor of the region. */
+interface SharedDays {
+    /** The cached day, or null when absent, unreadable or the store is down. */
+    fun get(branchId: Long, skillId: Long, day: LocalDate): DayData?
 
-    companion object {
-        /** No cache: every call loads. Tier 1 behaviour. */
-        val NONE = object : FreeTimesCache {
-            override suspend fun get(
-                branchId: Long,
-                typeId: Long,
-                day: LocalDate,
-                load: suspend () -> FreeTimesResponse,
-            ) = load()
+    /** Caches [data]; a store failure is swallowed, since the value can always be reloaded. */
+    fun put(branchId: Long, skillId: Long, data: DayData)
+}
+
+/**
+ * Redis as the second level: one hash per branch (`free:{branch}`), one field per (skill, day).
+ *
+ * A branch's days die together: [RedisCommit] deletes the hash after a commit, and the hash expires 60 seconds after
+ * its first fill as the backstop for a lost eviction.
+ */
+class RedisSharedDays(private val redis: Redis) : SharedDays {
+    override fun get(branchId: Long, skillId: Long, day: LocalDate): DayData? =
+        redis.safely(null) { it.hget("$FREE_PREFIX$branchId", "$skillId:$day") }?.let {
+            try {
+                Json.decodeFromString<DayDto>(it).toDay()
+            } catch (e: SerializationException) {
+                LOG.log(System.Logger.Level.WARNING, "bad cache entry", e)
+                null
+            }
+        }
+
+    override fun put(branchId: Long, skillId: Long, data: DayData) {
+        redis.safely(Unit) { j ->
+            val key = "$FREE_PREFIX$branchId"
+            j.hset(key, "$skillId:${data.day}", Json.encodeToString(DayDto.of(data)))
+            j.expire(key, TTL_SECONDS, ExpiryOption.NX)
         }
     }
 }
 
-/**
- * Redis as the cache: one hash per branch, one field per (type, day).
- *
- * A branch's answers die together: [RedisCommit] deletes the hash after a commit, and the hash expires 60 seconds
- * after its first fill as the backstop for a lost eviction. A Redis failure only costs a database read.
- */
-class RedisFreeTimesCache(private val redis: Redis) : FreeTimesCache {
-    override suspend fun get(
-        branchId: Long,
-        typeId: Long,
-        day: LocalDate,
-        load: suspend () -> FreeTimesResponse,
-    ): FreeTimesResponse {
-        val key = "$FREE_PREFIX$branchId"
-        val field = "$typeId:$day"
-        val hit = blocking { redis.safely(null) { it.hget(key, field) } }
-        if (hit != null) return Json.decodeFromString(FreeTimesResponse.serializer(), hit)
-        val fresh = load()
-        blocking {
-            redis.safely(Unit) { j ->
-                j.hset(key, field, Json.encodeToString(FreeTimesResponse.serializer(), fresh))
-                j.expire(key, TTL_SECONDS, ExpiryOption.NX)
-            }
-        }
-        return fresh
+// The wire shape of a DayData: instants and times as ISO text.
+@Serializable
+private class SpanDto(val from: String, val to: String) {
+    fun toSpan() = Span(Instant.parse(from), Instant.parse(to))
+
+    companion object {
+        fun of(s: Span) = SpanDto("${s.start}", "${s.end}")
+    }
+}
+
+private fun spans(list: List<Span>) = list.map { SpanDto.of(it) }
+
+@Serializable
+private class AdvisorDto(val id: Long, val shifts: List<SpanDto>, val leave: List<SpanDto>, val booked: List<SpanDto>)
+
+@Serializable
+private class DayDto(
+    val zone: String,
+    val day: String,
+    val windowDays: Int,
+    val leadSeconds: Long,
+    val open: String?,
+    val close: String?,
+    val closures: List<SpanDto>,
+    val advisors: List<AdvisorDto>,
+) {
+    fun toDay() = DayData(
+        ZoneId.of(zone), LocalDate.parse(day), Rules(windowDays, Duration.ofSeconds(leadSeconds)),
+        if (open != null && close != null) Hours(LocalTime.parse(open), LocalTime.parse(close)) else null,
+        closures.map { it.toSpan() },
+        advisors.map { a ->
+            AdvisorDay(a.id, a.shifts.map { it.toSpan() }, a.leave.map { it.toSpan() }, a.booked.map { it.toSpan() })
+        },
+    )
+
+    companion object {
+        fun of(d: DayData) = DayDto(
+            d.zone.id, "${d.day}", d.rules.windowDays, d.rules.minLead.seconds,
+            d.hours?.open?.toString(), d.hours?.close?.toString(),
+            spans(d.closures),
+            d.advisors.map { a ->
+                AdvisorDto(a.id, spans(a.shifts), spans(a.leave), spans(a.booked))
+            },
+        )
     }
 }

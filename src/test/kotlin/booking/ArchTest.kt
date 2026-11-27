@@ -10,10 +10,10 @@ class ArchTest {
     private val sources = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.toList()
 
     private val scheduleWrite = Regex(
-        "(INSERT\\s+INTO|UPDATE|DELETE\\s+FROM)\\s+(opening_hours|closure|advisor_shift|advisor_skill|advisor)\\b",
+        "\\b(OpeningHours|Closures|AdvisorShifts|AdvisorSkills|Advisors)\\.(insert|insertIgnore|upsert|update|deleteWhere)\\b",
     )
     private val builds = Regex("(?<![A-Za-z])BranchTx\\(")
-    private val branchLock = Regex("FROM\\s+branch\\b[^\"]*FOR\\s+(UPDATE|SHARE)")
+    private val branchLock = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.forUpdate")
 
     @Test
     fun `schedule tables are written only by BranchTx functions in Schedule`() {

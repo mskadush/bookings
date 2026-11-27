@@ -52,7 +52,8 @@ class SseTest {
                 withTimeoutOrNull(QUIET) { flow.first { "-7" in it } }
             }
             val failure = runCatching {
-                db.tx { c ->
+                db.ds.connection.use { c ->
+                    c.autoCommit = false
                     c.query("SELECT pg_notify(?, ?)", "branch_${f.branchId}", """{"bookingId":-7}""") { it.getString(1) }
                     error("boom")
                 }
@@ -102,6 +103,7 @@ class SseTest {
                 db, CLOCK,
                 { verifier(JWT.require(alg).withIssuer("customer").build()) },
                 { verifier(JWT.require(alg).withIssuer("staff").build()) },
+                testTier3(db),
             )
         }.start(wait = false)
         val http = HttpClient.newHttpClient()

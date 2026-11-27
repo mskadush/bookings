@@ -17,7 +17,11 @@ i=0; t0=$(date +%s)
 load=$!
 sleep 10; kill1=$(date +%s); echo "killing api1"; $DC kill api1
 sleep 15
-leader=pg1; [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$(rv PG1_API_PORT)/primary)" = 200 ] || leader=pg2
+leader=
+for n in 1 2 3; do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$(rv PG${n}_API_PORT)/primary")" = 200 ] && leader=pg$n
+done
+[ -n "$leader" ] || fail "no Patroni leader found"
 echo "killing Patroni leader $leader"; $DC kill "$leader"
 wait "$load"
 $DC up -d api1 "$leader" >/dev/null   # bring them back (the old leader rejoins as standby)

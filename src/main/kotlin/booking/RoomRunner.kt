@@ -1,5 +1,9 @@
 package booking
 
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.jdbc.select
 import java.lang.System.Logger.Level.INFO
 import java.time.Clock
 import java.time.Duration
@@ -9,10 +13,7 @@ private const val DEFAULT_HOLD_SECONDS = 180L
 private const val HEAD = 50
 private val LOG = System.getLogger("booking.room")
 
-private const val ROOM_BRANCHES =
-    "SELECT id, waiting_room_mode FROM branch WHERE waiting_room_mode <> 'OFF' ORDER BY id"
-private const val IN_WINDOW =
-    "SELECT count(*) FROM waiting_room_window WHERE branch_id = ? AND period @> ?::timestamptz"
+private const val MICRO_NANOS = 1000L
 
 /** Hold length and the on/off numbers, from the environment. */
 data class RoomConfig(val holdTtl: Duration, val thresholds: Thresholds) {
@@ -40,7 +41,10 @@ class RoomRunner(
 ) {
     /** One pass over every branch with a waiting room. */
     fun tick() {
-        val rooms = db.read { c -> c.query(ROOM_BRANCHES) { it.getLong(1) to it.getString(2) } }
+        val rooms = db.tx {
+            Branches.select(Branches.id, Branches.waitingRoomMode).where { Branches.waitingRoomMode neq "OFF" }
+                .orderBy(Branches.id).map { it[Branches.id] to it[Branches.waitingRoomMode] }
+        }
         rooms.forEach { (branch, mode) -> if (decide(branch, mode, clock.instant())) admit(branch) }
     }
 
@@ -53,8 +57,13 @@ class RoomRunner(
         return on
     }
 
-    private fun scheduled(branch: Long, now: Instant) =
-        db.read { c -> c.query(IN_WINDOW, branch, now) { it.getLong(1) }.single() } > 0
+    // A window holds [now] when it overlaps the one microsecond starting at [now].
+    private fun scheduled(branch: Long, now: Instant) = db.tx {
+        val tick = Span(now, now.plusNanos(MICRO_NANOS))
+        !WaitingRoomWindows.select(WaitingRoomWindows.id)
+            .where { (WaitingRoomWindows.branchId eq branch) and (WaitingRoomWindows.period overlaps tick) }
+            .empty()
+    }
 
     private fun pressure(branch: Long): Pressure {
         val seen = store.window(branch)

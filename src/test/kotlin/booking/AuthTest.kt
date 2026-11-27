@@ -34,6 +34,7 @@ import kotlin.test.assertEquals
 
 private const val KEY_BITS = 2048
 private const val HOUR_MILLIS = 3_600_000L
+private const val AUDIENCE = "booking"
 
 /** An RSA key and the JWKS document that publishes it. */
 private class Issuer(val name: String) {
@@ -45,8 +46,13 @@ private class Issuer(val name: String) {
         """{"keys":[{"kty":"RSA","kid":"k1","use":"sig","alg":"RS256","n":"${b64(it.modulus)}","e":"${b64(it.publicExponent)}"}]}"""
     }
 
-    fun token(subject: String, roles: List<String> = listOf("staff"), expiresInMillis: Long = HOUR_MILLIS): String =
-        JWT.create().withKeyId("k1").withIssuer(name).withSubject(subject).withClaim("email", "$subject@example.com")
+    fun token(
+        subject: String,
+        roles: List<String> = listOf("staff"),
+        expiresInMillis: Long = HOUR_MILLIS,
+        audience: String = AUDIENCE,
+    ): String =
+        JWT.create().withKeyId("k1").withIssuer(name).withAudience(audience).withSubject(subject).withClaim("email", "$subject@example.com")
             .withArrayClaim("roles", roles.toTypedArray())
             .withExpiresAt(Date(System.currentTimeMillis() + expiresInMillis))
             .sign(Algorithm.RSA256(null, pair.private as RSAPrivateKey))
@@ -85,7 +91,11 @@ class AuthTest {
 
     private fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         application {
-            module(db, CLOCK, jwks(customerIdp.name, "$base/customer"), jwks(staffIdp.name, "$base/staff"))
+            module(
+                db, CLOCK,
+                jwks(customerIdp.name, "$base/customer", AUDIENCE), jwks(staffIdp.name, "$base/staff", AUDIENCE),
+                testTier3(db),
+            )
         }
         block()
     }
@@ -104,6 +114,13 @@ class AuthTest {
         assertEquals(HttpStatusCode.Unauthorized, cancel(staffIdp.token("late", expiresInMillis = -HOUR_MILLIS)).status)
         val asStaff = client.get("/types") { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("s")}") }
         assertEquals(HttpStatusCode.Unauthorized, asStaff.status)
+    }
+
+    @Test
+    fun `a token for another audience is 401`() = app {
+        assign("wrong-aud", f.branchId, "staff")
+        assertEquals(HttpStatusCode.Unauthorized, cancel(staffIdp.token("wrong-aud", audience = "someone-else")).status)
+        assertEquals(HttpStatusCode.Conflict, cancel(staffIdp.token("wrong-aud"), version = 99).status)
     }
 
     @Test

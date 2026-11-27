@@ -1,6 +1,6 @@
 # Routes
 
-Source: `App.kt:47`, `Availability.kt:109`, `Confirm.kt:142`, `ChangeRoutes.kt:35`, `ScheduleRoutes.kt:43`,
+Source: `App.kt:47`, `Availability.kt:109`, `Confirm.kt:142`, `ChangeRoutes.kt:35`, `ScheduleRoutes.kt`,
 `StaffAccess.kt:52`. All through Traefik at `http://api.localhost:8000`. JSON bodies unless noted.
 
 ## Auth column
@@ -17,9 +17,10 @@ Source: `App.kt:47`, `Availability.kt:109`, `Confirm.kt:142`, `ChangeRoutes.kt:3
 
 | Status | Body | When |
 |---|---|---|
-| 400 | `{"error":"bad_request"}` | Bad number, date, instant or enum (`IllegalArgumentException`, `DateTimeException`, `App.kt:41`) |
+| 400 | `{"error":"bad_request"}` | Bad number, date, instant or enum, and a malformed or incomplete JSON body (`App.kt`) |
+| 400 | `{"error":"unknown_reference"}` | A write names an id that does not exist (foreign key violation, SQLSTATE 23503), e.g. an unknown skill |
 | 400 | `{"error":"bad_<name>"}` | Path or query number missing or not numeric (`App.kt:31`); `bad_status` for a status other than COMPLETED/NO_SHOW |
-| 401 | Ktor default (no JSON) | Missing, malformed or unverifiable token, or wrong issuer |
+| 401 | Ktor default (no JSON) | Missing, malformed or unverifiable token, wrong issuer, or wrong audience |
 | 401 | `{"error":"bad_token"}` | Token verified but `sub`/`email` (customer) or `sub` (staff) missing |
 | 403 | `{"error":"no_staff_role"}`, `not_assigned`, `manager_only` | See auth column |
 | 404 | `{"error":"<what>_not_found"}` | `branch`, `booking`, `closure`, `shift`, `advisor`. For a booking not owned by the calling customer: `booking_not_found` |
@@ -51,7 +52,7 @@ Booking view: `{id, branchId, advisorId, typeId, start, end, localDate, status, 
 
 | Method | Path | Auth | Request | Response | Errors |
 |---|---|---|---|---|---|
-| GET | `/staff/me` | staff | | 200 `[{branchId, role}]`, assignments valid today (UTC date), ordered by branch | 401, 403 `no_staff_role` |
+| GET | `/staff/me` | staff | | 200 `[{branchId, role}]`, assignments valid today in each branch's local date, ordered by branch | 401, 403 `no_staff_role` |
 | GET | `/staff/branches/{id}/calendar` | staff, branch | query `day` optional (default: today in branch zone) | 200 `[booking view]` for that local day, all statuses, ordered by start | 404 `branch_not_found`, 403, 400 |
 | GET | `/staff/branches/{id}/events` | staff, branch | | 200 `text/event-stream`, `Cache-Control: no-cache` | 404, 403, 401 |
 | POST | `/staff/bookings/{id}/cancel` | staff, branch | `{version}` | 200 booking view `CANCELLED` | 404 `booking_not_found`, 403, 409 `stale_version`/`not_confirmed` |
@@ -80,4 +81,14 @@ branch `{id}`. 404 `advisor_not_found` if the advisor is not in the branch.
 | DELETE | `/staff/branches/{id}/advisors/{advisor}/skills/{skill}` | | 204 | yes, that advisor | 404 |
 | PUT | `/staff/branches/{id}/advisors/{advisor}/active` | `{active: bool}` | 204 | yes, that advisor | 404 |
 
-A skill id that does not exist fails the foreign key and returns 500 (SQLSTATE is not mapped).
+A skill id that does not exist returns 400 `unknown_reference`.
+
+### Manager reads
+
+Auth: manager for the path branch. `from` and `to` are required ISO instants (400 `bad_request` otherwise).
+
+| Method | Path | Request | Response | Errors |
+|---|---|---|---|---|
+| GET | `/staff/branches/{id}/closures` | query `from`, `to` | 200 `[{id, from, to, reason}]` closures overlapping the window | 403 `manager_only`, 404 |
+| GET | `/staff/branches/{id}/advisors` | | 200 `[{id, name, active, skills:[skill id]}]`; `name` is the advisor's `staff_subject` | 403 `manager_only`, 404 |
+| GET | `/staff/branches/{id}/advisors/{advisor}/shifts` | query `from`, `to` | 200 `[{id, kind:"SHIFT"|"LEAVE", from, to}]` overlapping the window | 403 `manager_only`, 404 `advisor_not_found` |

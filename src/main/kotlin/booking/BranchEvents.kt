@@ -25,8 +25,12 @@ private val LOG = System.getLogger("booking.events")
  *
  * The connection is opened outside the pool, from the same (multi-host, primary-only) URL, and is reopened
  * after any failure. Every reopen sends a RESYNC event to all streams: NOTIFY is not durable, so clients refetch.
+ * [onChange] runs after the commit that sent each NOTIFY, with its branch; null after a reconnect (events may be lost).
  */
-class BranchEvents(private val cfg: DbConfig) : EventSource {
+class BranchEvents(
+    private val cfg: DbConfig,
+    private val onChange: (branchId: Long?) -> Unit = {},
+) : EventSource {
     private val flows = ConcurrentHashMap<Long, MutableSharedFlow<String>>()
 
     @Volatile private var running = true
@@ -79,12 +83,16 @@ class BranchEvents(private val cfg: DbConfig) : EventSource {
             val known = HashSet<Long>()
             sync(c, known)
             listening = true
+            onChange(null)
             flows.values.forEach { it.tryEmit(RESYNC) }
             while (running) {
                 val got = pg.getNotifications(POLL_MILLIS)
                 if (got.isNullOrEmpty()) sync(c, known)
                 got?.forEach { n ->
-                    n.name.removePrefix("branch_").toLongOrNull()?.let { flow(it).tryEmit(n.parameter) }
+                    n.name.removePrefix("branch_").toLongOrNull()?.let {
+                        onChange(it)
+                        flow(it).tryEmit(n.parameter)
+                    }
                 }
             }
         }
@@ -92,8 +100,13 @@ class BranchEvents(private val cfg: DbConfig) : EventSource {
 
     // On a demoted primary the connection stays up but LISTEN is useless: leave so the next connect finds the primary.
     private fun sync(c: Connection, known: MutableSet<Long>) {
-        if (c.query("SELECT pg_is_in_recovery()") { it.getBoolean(1) }.single()) throw SQLException("not the primary")
-        c.query("SELECT id FROM branch") { it.getLong(1) }.filter { known.add(it) }
-            .forEach { id -> c.createStatement().use { it.execute("LISTEN branch_$id") } }
+        c.createStatement().use { st ->
+            val recovering = st.executeQuery("SELECT pg_is_in_recovery()").use { it.next() && it.getBoolean(1) }
+            if (recovering) throw SQLException("not the primary")
+            val ids = st.executeQuery("SELECT id FROM branch").use { rs ->
+                generateSequence { if (rs.next()) rs.getLong(1) else null }.toList()
+            }
+            ids.filter { known.add(it) }.forEach { st.execute("LISTEN branch_$it") }
+        }
     }
 }

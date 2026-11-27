@@ -7,12 +7,15 @@ import java.time.Instant
 private const val DEFAULT_DIRECTORY = "/etc/booking/directory.json"
 private val JOBS_LOG = System.getLogger("booking.tier3")
 
-/** Everything Tier 3 adds to the API, in one piece so that [module] takes a single optional argument. */
+/**
+ * What differs between Tier 1/2 and Tier 3 for the API, in one piece so that [module] takes a single argument: the
+ * event source, the cache (Caffeine in front of a regional Redis), the waiting room and the tenant guard.
+ */
 class Tier3(
     val events: EventSource,
     val cache: FreeTimesCache,
     val room: WaitingRoom,
-    val tenants: TenantGuard,
+    val tenants: TenantGuard?,
 ) {
     companion object {
         /** Redis cache, Redis pub/sub for SSE, the waiting room and the tenant guard of this region. */
@@ -20,12 +23,9 @@ class Tier3(
             val region = env["REGION"] ?: error("missing env REGION")
             val directory = Directory.fromFile(env["DIRECTORY_FILE"] ?: DEFAULT_DIRECTORY)
             val room = WaitingRoom(RedisRoomStore(redis, clock))
-            return Tier3(
-                RedisBranchEvents(redis),
-                CountingCache(RedisFreeTimesCache(redis), room),
-                room,
-                TenantGuard(region, directory),
-            )
+            val cache = FreeTimesCache(shared = RedisSharedDays(redis))
+            val events = RedisBranchEvents(redis) { id -> if (id == null) cache.clear() else cache.evict(id) }
+            return Tier3(events, cache, room, TenantGuard(region, directory))
         }
     }
 }

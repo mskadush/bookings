@@ -2,8 +2,8 @@
 
 Tier 3 is Tier 1 ([../tier-1/README.md](../tier-1/README.md)) plus a global edge, one full stack per country, Redis, and a
 waiting room for hot branches. This directory states only what differs; everything not mentioned works as in Tier 1.
-The branch started from Tier 1 (`experiment/tier-1-stack`), not from Tier 2, so there is no Caffeine cache to replace:
-Redis is the only cache (see Open questions in `by-ai/plans/003-tier-3.md`).
+Tier 2 is merged in: Caffeine is the L1 cache in every Ktor and a regional Redis is the shared L2 behind it
+(see Open questions in `by-ai/plans/003-tier-3.md`).
 
 | What changes | Where |
 |---|---|

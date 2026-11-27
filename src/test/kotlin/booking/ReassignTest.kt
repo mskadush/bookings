@@ -22,6 +22,10 @@ class ReassignTest {
         }.single()
     }
 
+    private fun reassign(f: Fixture, advisor: Long) = db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
+        reconcile(NOW, advisor)
+    }
+
     private fun leave(f: Fixture, advisor: Long, from: Int, to: Int) = db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
         val span = Span(f.at(TUESDAY, from), f.at(TUESDAY, to))
         addShift(advisor, span, ShiftKind.LEAVE)
@@ -37,7 +41,7 @@ class ReassignTest {
         assertEquals(1, leave(f, f.advisorId, 9, 12))
         assertEquals(listOf("CONFIRMED", second, 2), status(view.id).take(3))
         assertEquals(1, outbox(view.id, "ADVISOR_CHANGED"))
-        assertEquals(0, db.reassignAdvisor(f.branchId, f.advisorId, NOW))
+        assertEquals(0, reassign(f, f.advisorId))
         assertEquals(1, outbox(view.id, "ADVISOR_CHANGED"))
         assertEquals(2, db.count("SELECT count(*) FROM audit WHERE booking_id = ?", view.id))
     }
@@ -51,8 +55,8 @@ class ReassignTest {
             "INSERT INTO advisor_shift (advisor_id, period, kind) VALUES (?, tstzrange(?, ?, '[)'), 'LEAVE')",
             f.advisorId, f.at(TUESDAY, 9), f.at(TUESDAY, 12),
         )
-        assertEquals(1, db.reassignAdvisor(f.branchId, f.advisorId, NOW))
-        assertEquals(0, db.reassignAdvisor(f.branchId, f.advisorId, NOW))
+        assertEquals(1, reassign(f, f.advisorId))
+        assertEquals(0, reassign(f, f.advisorId))
         assertEquals(second, status(view.id)[1])
         assertEquals(2, db.count("SELECT count(*) FROM outbox WHERE booking_id = ?", view.id))
     }

@@ -62,16 +62,18 @@ sequenceDiagram
   A->>R: PUBLISH branch:{branch} payload
   R-->>K: pmessage branch:*
   K-->>S: data: payload
+  Note over K: each Ktor also evicts its Caffeine entry
 ```
 
 The publish and the delete happen after the commit, in `Db.afterCommit`, from the payloads `record()` collected. Redis
 failure is logged and ignored: the 60 s TTL bounds a stale picker, and every reconnect of the subscription emits a
-`RESYNC` so staff apps re-read. The Postgres `pg_notify` call stays in `record()` (harmless) but Tier 3's API no longer
-LISTENs.
+`RESYNC` so staff apps re-read. The Postgres `pg_notify` call stays in `record()` (harmless) but Tier 3 no longer
+LISTENs: eviction (Caffeine and Redis) runs on the Redis message.
 
 ## Failover
 
 Redis: stopping the primary makes the sentinels promote the replica; the Jedis sentinel pool follows. While it happens
 every Redis call fails fast and is treated as a miss (picker, counters) or skipped (publish). The waiting room's `on` key
 is lost with an unreplicated write at worst; the controller rewrites it within a second. Postgres failover is as in Tier 1,
-per region.
+per region, with two standbys: losing one standby keeps writes synchronous (Patroni makes the other standby the sync
+one; the async one going changes nothing). Losing the primary promotes the sync standby.

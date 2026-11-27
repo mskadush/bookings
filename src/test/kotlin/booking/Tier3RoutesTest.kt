@@ -35,8 +35,6 @@ class Tier3RoutesTest {
     private val store = MemoryRoomStore()
     private val room = WaitingRoom(store)
     private val runner = RoomRunner(db, store, EVE, RoomConfig(HOLD, Thresholds()))
-    private val events = BranchEvents(db.cfg)
-    private val tier3 = Tier3(events, CountingCache(FreeTimesCache.NONE, room), room, TenantGuard("uk", HOMES))
 
     private fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         application {
@@ -44,7 +42,7 @@ class Tier3RoutesTest {
                 db, EVE,
                 { verifier(JWT.require(KEY).withIssuer("customer").build()) },
                 { verifier(JWT.require(KEY).withIssuer("staff").build()) },
-                tier3,
+                testTier3(db, room, TenantGuard("uk", HOMES)),
             )
         }
         block()
