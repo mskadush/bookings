@@ -1,7 +1,7 @@
 package booking.outbox
 
-import booking.DbConfig
 import booking.connect
+import booking.platform.infrastructure.config.AppConfig
 import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
@@ -12,15 +12,8 @@ private val LOG = System.getLogger("booking.outbox")
 
 /** Outbox worker entry point: send, sleep when idle, prune hourly. Survives a DB failover by retrying. */
 fun main() {
-    val env = System.getenv()
-    val worker = OutboxWorker(
-        connect(DbConfig.fromEnv()),
-        MailConfig(
-            env["SENDGRID_URL"] ?: "https://api.sendgrid.com",
-            env["SENDGRID_API_KEY"] ?: error("missing env SENDGRID_API_KEY"),
-            env["MAIL_FROM"] ?: "bookings@example.com",
-        ),
-    )
+    val cfg = AppConfig.load()
+    val worker = OutboxWorker(connect(cfg.db), MailConfig(cfg.sendgrid.url, cfg.sendgrid.apiKey, cfg.mail.from))
     var lastPrune = Instant.EPOCH
     while (true) {
         var claimed = 0

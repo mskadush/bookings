@@ -251,6 +251,41 @@ step exists. Each step is one commit on the working branch; the review commit sq
 Steps 4a-4d are four commits only to keep each compile-green and each diff reviewable; step 7 folds into 8's run (one
 Gradle invocation) when the two land together.
 
+### Library inventory (step 1)
+
+Read from the 0.9.0 POM/module in the Gradle cache and the `0.9.0` tag of `kotlin-framework` (no build run).
+
+- **Kotlin:** the module is compiled with a newer compiler but pinned to metadata and stdlib 2.3 (`coreLibrariesVersion`),
+  so Tier 1 on 2.4.21 reads it. `kotlin-stdlib` 2.3.0 is lifted to 2.4.21 by resolution. Step 1's compile is the proof.
+- **Transitive deps:** ktor-server (core, resources, status-pages, content-negotiation, routing-openapi), ktor-openapi-schema,
+  ktor-client (core, cio, content-negotiation), kotlinx (coroutines, serialization-json, serialization-hocon, io-core),
+  Micrometer and OpenTelemetry (SDK, OTLP exporter, logback appender), logback-core, reactor-core, slf4j-api,
+  typesafe-config, bucket4j, AWS SDK `ssm`, bcrypt, and Mongo (`mongodb-driver-kotlin-coroutine`, `bson`).
+  No Spring. Excluded in the build: `org.mongodb` (the `mongo` package and `EventDispatcher` are the only users).
+  Kept: the rest, since `ConfigLoader` references `SsmSource` and the Ktor/OpenAPI pieces are adopted later.
+- **Config:** `ConfigLoader(serializer).load(overlay, overrides, env, retired)` reads `<base>.conf` plus one overlay,
+  needs `config.env-names` in the file, decodes with kotlinx-serialization-hocon (camelCase property to kebab key),
+  and throws `ModulithException` `config_invalid` with every missing key as `path -> "ENV_NAME"` in `metadata`.
+  Env reaches only keys the file declares: a required key is written `key = ${?NAME}` (no value, drops out when unset).
+- **Gaps against the plan's assumptions (to build in `platform/infrastructure/` or the module):**
+  - `RequestContext` is `userId, orgId, requestId, originAdapter, roles, ...`: no `origin` or `principal` field, `orgId`
+    is required (single-bank constant), and `Principal` is a plain `(id, kind)` data class with kinds `user`, `agent`,
+    `service`, `external`. There is no `Principal.Customer` or `Principal.Staff`: those are kept as `kind` values or a
+    Tier 1 wrapper (decide in step 3).
+  - `forSystem(origin: OriginAdapter, orgId, actor)` exists.
+  - `Access` has `Policy`, `Public`, `Open`, `IpAllowlisted`, `BotToken`; the verbs are `get/post/put/patch/delete/sse`
+    with reified resource type, `access`, `action`, `status`.
+  - Authz: `Authorizer<S>` (over `HeldPermissions`), `Permission`/`PermissionId`, `Operation` is a typealias of
+    `Permission`, `Scopes`, `AuthzBootScan`. No `applyOnce` seed ledger found: the append-only seed ledger and the
+    Postgres membership tables are Tier 1's own (step 4d).
+  - `PageResponse(items, page, size, total)`, `Paginator` and `PaginationProperties(defaultSize, maxSize)` exist.
+    `ErrorMapping(attributionPrefix).map(cause)`, `DescribeDsl` (`http/openapi`) and `ModulithException` exist.
+  - `EventDispatcher` is Mongo-bound (as the plan says); not used.
+- **Config shape landed:** one `AppConfig` (`platform/infrastructure/config/`) holding `port`, `db`, `token`, `customer`,
+  `staff`, `sendgrid`, `mail`. Every old env name is its key path in upper snake case, so none needed an alias. Defaults
+  live in `application.conf`; `AppConfig` has none. Both mains now require `SENDGRID_API_KEY` (the API did not before);
+  compose sets it for both.
+
 ### Boundary test rules (step 7), with the old invariants
 
 - `layout:file-is-placed`, `layout:domain-no-inbound`, `layout:platform-no-module`, `layout:domain-data-in-models`, `layout:module-via-domain`.

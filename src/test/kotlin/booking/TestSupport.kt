@@ -1,5 +1,6 @@
 package booking
 
+import booking.platform.infrastructure.config.DbConfig
 import booking.models.Caller
 import java.sql.Connection
 import java.sql.DriverManager

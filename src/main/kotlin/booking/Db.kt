@@ -1,5 +1,6 @@
 package booking
 
+import booking.platform.infrastructure.config.DbConfig
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.jetbrains.exposed.v1.core.DatabaseConfig

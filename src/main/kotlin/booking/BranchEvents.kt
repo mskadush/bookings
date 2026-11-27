@@ -1,5 +1,6 @@
 package booking
 
+import booking.platform.infrastructure.config.DbConfig
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
