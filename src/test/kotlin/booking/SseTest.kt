@@ -3,7 +3,6 @@ package booking
 import booking.modules.booking.domain.confirm
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.modules.booking.outbound.events.BranchNotificationSource
-import booking.platform.infrastructure.auth.caller
 import booking.platform.infrastructure.ktor.module
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
