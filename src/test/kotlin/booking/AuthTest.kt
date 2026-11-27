@@ -1,6 +1,11 @@
 package booking
 
-import booking.models.ConfirmRequest
+import booking.modules.booking.domain.cancel
+import booking.modules.booking.domain.confirm
+import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.platform.infrastructure.auth.caller
+import booking.platform.infrastructure.auth.jwks
+import booking.platform.infrastructure.ktor.module
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.sun.net.httpserver.HttpServer
@@ -17,6 +22,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.TestInstance
 import java.math.BigInteger
@@ -27,10 +36,6 @@ import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 import java.util.Date
 import java.util.UUID
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

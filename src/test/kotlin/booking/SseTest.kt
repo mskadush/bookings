@@ -1,19 +1,23 @@
 package booking
 
-import booking.models.ConfirmRequest
+import booking.modules.booking.domain.confirm
+import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.outbound.events.BranchNotificationSource
+import booking.platform.infrastructure.auth.caller
+import booking.platform.infrastructure.ktor.module
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.Timeout
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -35,7 +39,7 @@ class SseTest {
     private val db = TestDb.create()
     private val f = Fixture(db)
 
-    private fun BranchEvents.ready(): BranchEvents {
+    private fun BranchNotificationSource.ready(): BranchNotificationSource {
         val deadline = System.currentTimeMillis() + 10_000
         while (!listening && System.currentTimeMillis() < deadline) Thread.sleep(50)
         assertTrue(listening, "LISTEN connection did not open")
@@ -47,7 +51,7 @@ class SseTest {
 
     @Test
     fun `an event arrives only after commit and none on rollback`() = runBlocking<Unit> {
-        BranchEvents(db.cfg).ready().use { events ->
+        BranchNotificationSource(db.cfg).ready().use { events ->
             val flow = events.events(f.branchId)
             val rolledBack = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
                 withTimeoutOrNull(QUIET) { flow.first { "-7" in it } }
@@ -76,8 +80,8 @@ class SseTest {
 
     @Test
     fun `two Ktor instances both deliver a confirm`() = runBlocking<Unit> {
-        BranchEvents(db.cfg).ready().use { one ->
-            BranchEvents(db.cfg).ready().use { two ->
+        BranchNotificationSource(db.cfg).ready().use { one ->
+            BranchNotificationSource(db.cfg).ready().use { two ->
                 val a = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeout(WAIT) { one.events(f.branchId).first { "CONFIRMED" in it } } }
                 val b = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeout(WAIT) { two.events(f.branchId).first { "CONFIRMED" in it } } }
                 val view = confirm(1, 10)

@@ -1,5 +1,12 @@
 package booking
 
+import booking.modules.booking.outbound.persistence.BranchTx
+import booking.modules.booking.outbound.persistence.models.AdvisorShifts
+import booking.modules.booking.outbound.persistence.models.AdvisorSkills
+import booking.modules.booking.outbound.persistence.models.Advisors
+import booking.modules.booking.outbound.persistence.models.Branches
+import booking.modules.booking.outbound.persistence.models.Closures
+import booking.modules.booking.outbound.persistence.models.OpeningHours
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,11 +23,11 @@ class ArchTest {
     private val branchLock = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.forUpdate")
 
     @Test
-    fun `schedule tables are written only by BranchTx functions in Schedule`() {
+    fun `schedule tables are written only by BranchTx functions in ScheduleRepository`() {
         assertTrue(sources.isNotEmpty())
         for (file in sources) {
             val writes = scheduleWrite.findAll(file.readText()).toList()
-            if (file.name != "Schedule.kt") {
+            if (file.name != "ScheduleRepository.kt") {
                 assertEquals(emptyList(), writes.map { it.value }, "${file.name} writes a schedule table")
             } else {
                 val chunks = file.readText().split(Regex("(?m)^(?=(private |internal )?fun )"))

@@ -1,7 +1,13 @@
 package booking
 
+import booking.modules.booking.domain.models.Caller
+import booking.modules.booking.outbound.persistence.booking
+import booking.modules.booking.outbound.persistence.type
 import booking.platform.infrastructure.config.DbConfig
-import booking.models.Caller
+import booking.platform.infrastructure.persistence.Db
+import booking.platform.infrastructure.persistence.columns.tstzrange
+import booking.platform.infrastructure.persistence.connect
+import booking.platform.infrastructure.persistence.migrate
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.PreparedStatement

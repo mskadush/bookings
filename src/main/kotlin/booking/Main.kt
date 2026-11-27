@@ -1,6 +1,10 @@
 package booking
 
+import booking.platform.infrastructure.auth.jwks
 import booking.platform.infrastructure.config.AppConfig
+import booking.platform.infrastructure.ktor.module
+import booking.platform.infrastructure.persistence.connect
+import booking.platform.infrastructure.persistence.migrate
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import java.time.Clock

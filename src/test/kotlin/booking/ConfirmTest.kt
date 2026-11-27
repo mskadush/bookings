@@ -1,9 +1,16 @@
 package booking
 
-import booking.models.BookingView
-import booking.models.Caller
-import booking.models.ConfirmRequest
-import booking.models.Span
+import booking.models.Booking
+import booking.modules.booking.domain.confirm
+import booking.modules.booking.domain.models.Caller
+import booking.modules.booking.domain.models.Span
+import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.outbound.persistence.LockMode
+import booking.modules.booking.outbound.persistence.addClosure
+import booking.modules.booking.outbound.persistence.inBranchTx
+import booking.platform.infrastructure.auth.caller
+import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.persistence.Db
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -11,10 +18,10 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.TestInstance
 import org.postgresql.PGConnection
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -172,7 +179,7 @@ class ConfirmTest {
     fun `the same confirm sent in parallel makes one booking and every answer matches`() {
         val f = Fixture(db)
         val who = caller()
-        val views = (1..5).map { pool.submit<BookingView> { db.book(f, who, f.at(TUESDAY, 10)) } }.map { it.get(30, TimeUnit.SECONDS) }
+        val views = (1..5).map { pool.submit<Booking> { db.book(f, who, f.at(TUESDAY, 10)) } }.map { it.get(30, TimeUnit.SECONDS) }
         assertEquals(1, views.map { it.id }.toSet().size)
         assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
     }

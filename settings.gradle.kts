@@ -71,3 +71,5 @@ dependencyResolutionManagement {
         }
     }
 }
+
+include(":api-model")

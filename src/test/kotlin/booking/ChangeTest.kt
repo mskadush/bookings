@@ -1,8 +1,14 @@
 package booking
 
-import booking.models.Actor
-import booking.models.Caller
-import booking.models.ConfirmRequest
+import booking.modules.booking.domain.cancel
+import booking.modules.booking.domain.confirm
+import booking.modules.booking.domain.finish
+import booking.modules.booking.domain.models.Actor
+import booking.modules.booking.domain.models.Caller
+import booking.modules.booking.domain.reschedule
+import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.platform.infrastructure.auth.caller
+import booking.platform.infrastructure.ktor.ApiError
 import io.ktor.http.HttpStatusCode
 import java.time.Clock
 import java.time.ZoneOffset

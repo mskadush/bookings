@@ -1,5 +1,6 @@
 package booking
 
+import booking.platform.infrastructure.persistence.migrate
 import org.junit.jupiter.api.TestInstance
 import java.sql.SQLException
 import java.time.Instant

@@ -1,9 +1,20 @@
 package booking
 
-import booking.models.Actor
-import booking.models.ConfirmRequest
-import booking.models.ShiftKind
-import booking.models.Span
+import booking.modules.booking.domain.cancel
+import booking.modules.booking.domain.confirm
+import booking.modules.booking.domain.models.Actor
+import booking.modules.booking.domain.models.ShiftKind
+import booking.modules.booking.domain.models.Span
+import booking.modules.booking.domain.reconcile
+import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.outbound.persistence.LockMode
+import booking.modules.booking.outbound.persistence.addClosure
+import booking.modules.booking.outbound.persistence.addShift
+import booking.modules.booking.outbound.persistence.inBranchTx
+import booking.modules.booking.outbound.persistence.setActive
+import booking.platform.infrastructure.auth.caller
+import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.persistence.columns.tstzrange
 import io.ktor.http.HttpStatusCode
 import java.time.Instant
 import java.util.UUID

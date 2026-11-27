@@ -1,0 +1,53 @@
+package booking.platform.infrastructure.persistence
+
+import booking.platform.infrastructure.config.DbConfig
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import org.jetbrains.exposed.v1.core.DatabaseConfig
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.sql.Connection
+import javax.sql.DataSource
+
+/**
+ * Pooled Postgres access through Exposed. Every transaction borrows a connection and returns it.
+ *
+ * Nested transactions are savepoints and a failed block is never retried, so a constraint clash surfaces at once.
+ */
+class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
+    private val database = Database.connect(
+        ds,
+        databaseConfig = DatabaseConfig {
+            useNestedTransactions = true
+            defaultMaxAttempts = 1
+            defaultIsolationLevel = Connection.TRANSACTION_READ_COMMITTED
+        },
+    )
+
+    /** Closes the pool. */
+    override fun close() {
+        TransactionManager.closeAndUnregister(database)
+        (ds as? AutoCloseable)?.close()
+    }
+
+    /** Runs [block] in one transaction: commit on return, rollback on any throw. */
+    fun <T> tx(block: JdbcTransaction.() -> T): T = transaction(database, statement = block)
+}
+
+/** Runs [block] under a savepoint inside the open transaction: a SQL failure undoes only [block]. */
+internal fun <T> attempt(block: () -> T): T = transaction { block() }
+
+/** A pool beats the bare driver: a connection per request would pay login every time. */
+fun connect(cfg: DbConfig): Db = Db(
+    HikariDataSource(
+        HikariConfig().apply {
+            jdbcUrl = cfg.url
+            if (cfg.user.isNotBlank()) username = cfg.user
+            if (cfg.password.isNotBlank()) password = cfg.password
+            maximumPoolSize = cfg.poolSize
+        },
+    ),
+    cfg,
+)

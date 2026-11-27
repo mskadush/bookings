@@ -1,6 +1,10 @@
 package booking
 
-import booking.models.ConfirmRequest
+import booking.modules.booking.domain.confirm
+import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.platform.infrastructure.auth.AuthSetup
+import booking.platform.infrastructure.auth.caller
+import booking.platform.infrastructure.ktor.module
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import io.ktor.client.request.get
@@ -10,9 +14,9 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
-import io.ktor.http.contentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
@@ -21,10 +25,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.TestInstance
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import java.util.UUID
 
 private val ALGORITHM = Algorithm.HMAC256("test-secret")
 

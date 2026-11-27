@@ -8,6 +8,7 @@ plugins {
 val ktor = "3.6.0"
 
 dependencies {
+    implementation(project(":api-model"))
     implementation("io.ktor:ktor-server-netty:$ktor")
     implementation("io.ktor:ktor-server-auth-jwt:$ktor")
     implementation("io.ktor:ktor-server-content-negotiation:$ktor")

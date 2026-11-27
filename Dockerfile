@@ -8,6 +8,7 @@ FROM eclipse-temurin:21-jdk-noble AS build
 WORKDIR /app
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
+COPY api-model api-model
 COPY src src
 RUN ./gradlew installDist --no-daemon -x test
 

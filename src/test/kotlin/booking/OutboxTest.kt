@@ -1,16 +1,16 @@
 package booking
 
-import booking.outbox.MailConfig
-import booking.outbox.OutboxWorker
+import booking.modules.booking.domain.MailConfig
+import booking.modules.booking.domain.OutboxWorker
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestInstance
 import java.net.InetSocketAddress
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

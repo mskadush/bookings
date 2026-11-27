@@ -1,10 +1,14 @@
 package booking
 
-import booking.models.AdvisorDay
-import booking.models.DayData
-import booking.models.Hours
-import booking.models.Rules
-import booking.models.Span
+import booking.modules.booking.domain.freeStarts
+import booking.modules.booking.domain.models.AdvisorDay
+import booking.modules.booking.domain.models.DayData
+import booking.modules.booking.domain.models.Hours
+import booking.modules.booking.domain.models.Rules
+import booking.modules.booking.domain.models.Span
+import booking.modules.booking.domain.nearest
+import booking.modules.booking.domain.openSpan
+import booking.modules.booking.domain.rejection
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate

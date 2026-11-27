@@ -188,7 +188,7 @@ services:
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
-    command: ["booking.outbox.OutboxMainKt"]
+    command: ["booking.OutboxMainKt"]
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
     depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
   outbox2:
@@ -196,7 +196,7 @@ services:
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
-    command: ["booking.outbox.OutboxMainKt"]
+    command: ["booking.OutboxMainKt"]
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
     depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
   web-customer-1:
