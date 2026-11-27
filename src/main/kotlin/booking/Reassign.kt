@@ -1,5 +1,9 @@
 package booking
 
+import org.jetbrains.exposed.v1.core.Op
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Duration
 import java.time.Instant
 
@@ -19,15 +23,20 @@ fun BranchTx.reconcile(
     advisorId: Long = 0,
     within: Span = Span(now, now.plus(Duration.ofDays(HORIZON_DAYS))),
 ): Int {
-    val branch = conn.branchInfo(branchId)
+    val branch = branchInfo(branchId)
     val days = HashMap<Pair<Long, String>, DayData>()
-    val rows = conn.query(
-        "$ROW_SQL WHERE b.branch_id = ? AND b.status = 'CONFIRMED' AND (? = 0 OR b.advisor_id = ?) " +
-            "AND b.period && tstzrange(?, ?, '[)') AND upper(b.period) > ? ORDER BY b.id FOR UPDATE OF b",
-        branchId, advisorId, advisorId, within.start, within.end, now,
-    ) { it.row() }
+    val anyAdvisor = if (advisorId == 0L) Op.TRUE else Bookings.advisorId eq advisorId
+    val rows = BOOKING_ROWS.selectAll()
+        .where {
+            (Bookings.branchId eq branchId) and (Bookings.status eq "CONFIRMED") and anyAdvisor and
+                (Bookings.period overlaps within)
+        }
+        .orderBy(Bookings.id)
+        .forUpdate(LOCK_BOOKING)
+        .map { it.row() }
+        .filter { it.slot.end > now }
     return rows.count { row ->
-        val day = days.getOrPut(row.skillId to "${row.day}") { conn.loadDay(branchId, row.skillId, branch, row.day) }
+        val day = days.getOrPut(row.skillId to "${row.day}") { loadDay(branchId, row.skillId, branch, row.day) }
         val stillValid = row.view.advisorId in day.ignoringBookings().freeAdvisors(row.slot)
         if (!stillValid) displace(row, day, now)
         !stillValid
@@ -50,7 +59,3 @@ private fun BranchTx.moveToNearest(row: Row, day: DayData, now: Instant): Boolea
         moveTo(row, Target(slot, row.day), advisors, "RESCHEDULED", Actor.SYSTEM.label) != null
     }
 }
-
-/** The reassignment job for one advisor, safe to rerun after a crash. */
-fun Db.reassignAdvisor(branchId: Long, advisorId: Long, now: Instant): Int =
-    inBranchTx(branchId, LockMode.EXCLUSIVE) { reconcile(now, advisorId) }

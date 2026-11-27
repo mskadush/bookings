@@ -8,6 +8,8 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.auth.authenticate
+import io.ktor.server.plugins.BadRequestException
+import io.ktor.server.plugins.ContentTransformationException
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respondText
@@ -15,7 +17,8 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.sql.Connection
+import org.jetbrains.exposed.v1.core.ExposedSQLException
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.LocalDate
@@ -24,7 +27,7 @@ import java.time.LocalDate
 suspend fun <T> blocking(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
 /** Reads off the event loop. */
-suspend fun <T> Db.reading(block: (Connection) -> T): T = blocking { read(block) }
+suspend fun <T> Db.reading(block: JdbcTransaction.() -> T): T = blocking { tx(block) }
 
 /** A numeric path or query parameter. */
 fun ApplicationCall.long(name: String): Long =
@@ -40,6 +43,9 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
         exception<ApiError> { call, e -> call.respondError(e) }
         exception<IllegalArgumentException> { call, _ -> call.respondBad() }
         exception<DateTimeException> { call, _ -> call.respondBad() }
+        exception<BadRequestException> { call, _ -> call.respondBad() }
+        exception<ContentTransformationException> { call, _ -> call.respondBad() }
+        exception<ExposedSQLException> { call, e -> call.respondSql(e) }
     }
     installAuth(customerAuth, staffAuth)
     val events = BranchEvents(db.cfg)
@@ -63,3 +69,9 @@ private suspend fun ApplicationCall.respondError(e: ApiError) =
     respondText(e.body(), ContentType.Application.Json, e.status)
 
 private suspend fun ApplicationCall.respondBad() = respondError(ApiError(HttpStatusCode.BadRequest, "bad_request"))
+
+// An id that points at nothing (unknown skill, say) is the caller's mistake, not a server fault.
+private suspend fun ApplicationCall.respondSql(e: ExposedSQLException) {
+    if (e.violation != Violation.MISSING_REFERENCE) throw e
+    respondError(ApiError(HttpStatusCode.BadRequest, "unknown_reference"))
+}

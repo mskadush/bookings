@@ -9,25 +9,22 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.sql.Connection
-import java.sql.ResultSet
-import java.sql.SQLException
+import org.jetbrains.exposed.v1.core.ExposedSQLException
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 
 private const val NEARBY = 5
-private const val EXCLUSION_VIOLATION = "23P01"
-private const val UNIQUE_VIOLATION = "23505"
-
-private const val INSERT_BOOKING = """
-    INSERT INTO booking (customer_id, advisor_id, branch_id, type_id, period, local_date)
-    VALUES (?, ?, ?, ?, tstzrange(?, ?, '[)'), ?) RETURNING id"""
-private const val DAY_BOOKING = """
-    SELECT id, branch_id, advisor_id, type_id, lower(period) AS lo, upper(period) AS hi, local_date, status, version
-    FROM booking WHERE customer_id = ? AND local_date = ? AND status <> 'CANCELLED'"""
 
 /** What the customer asks for: the advisor is chosen by the server. */
 @Serializable
@@ -47,11 +44,10 @@ data class BookingView(
     val version: Int,
 )
 
-internal fun ResultSet.booking() = BookingView(
-    getLong("id"), getLong("branch_id"), getLong("advisor_id"), getLong("type_id"),
-    getObject("lo", OffsetDateTime::class.java).toInstant().toString(),
-    getObject("hi", OffsetDateTime::class.java).toInstant().toString(),
-    getObject("local_date", LocalDate::class.java).toString(), getString("status"), getInt("version"),
+internal fun ResultRow.booking() = BookingView(
+    this[Bookings.id], this[Bookings.branchId], this[Bookings.advisorId], this[Bookings.typeId],
+    "${this[Bookings.period].start}", "${this[Bookings.period].end}", "${this[Bookings.localDate]}",
+    this[Bookings.status], this[Bookings.version],
 )
 
 internal fun conflict(code: String, times: List<Instant> = emptyList(), cause: Throwable? = null): ApiError {
@@ -67,12 +63,17 @@ internal fun conflict(code: String, times: List<Instant> = emptyList(), cause: T
 fun Db.confirm(clock: Clock, who: Caller, req: ConfirmRequest): BookingView =
     inBranchTx(req.branchId, LockMode.SHARED) {
         val start = Instant.parse(req.start)
-        val type = conn.appointmentType(req.typeId)
-        val customerId = conn.lockCustomer(who)
-        val branch = conn.branchInfo(branchId)
-        val day = conn.loadDay(branchId, type.skillId, branch, start.atZone(branch.zone).toLocalDate())
+        val type = appointmentType(req.typeId)
+        val customerId = lockCustomer(who)
+        val branch = branchInfo(branchId)
+        val day = loadDay(branchId, type.skillId, branch, start.atZone(branch.zone).toLocalDate())
         val slot = Span(start, start.plus(Duration.ofMinutes(type.durationMinutes.toLong())))
-        val existing = conn.query(DAY_BOOKING, customerId, day.day) { it.booking() }.firstOrNull()
+        val existing = Bookings.selectAll()
+            .where {
+                (Bookings.customerId eq customerId) and (Bookings.localDate eq day.day) and
+                    (Bookings.status neq "CANCELLED")
+            }
+            .firstOrNull()?.booking()
         if (existing != null) {
             replayOrRefuse(existing, req, slot)
         } else {
@@ -93,9 +94,9 @@ private fun BranchTx.nearbyTimes(
     day: DayData,
     start: Instant,
     now: Instant,
-) = conn.loadDay(branchId, type.skillId, branch, day.day)
-        .freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), now)
-        .nearest(start, NEARBY)
+) = loadDay(branchId, type.skillId, branch, day.day)
+    .freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), now)
+    .nearest(start, NEARBY)
 
 private fun replayOrRefuse(existing: BookingView, req: ConfirmRequest, slot: Span): BookingView =
     if (existing.branchId == req.branchId && existing.typeId == req.typeId && existing.start == slot.start.toString()) {
@@ -104,13 +105,14 @@ private fun replayOrRefuse(existing: BookingView, req: ConfirmRequest, slot: Spa
         throw conflict("one_booking_per_day")
     }
 
-private fun Connection.lockCustomer(who: Caller): Long {
-    update(
-        "INSERT INTO customer (external_subject, email) VALUES (?, ?) ON CONFLICT (external_subject) DO NOTHING",
-        who.subject, who.email,
-    )
-    val sql = "SELECT id FROM customer WHERE external_subject = ? FOR UPDATE"
-    return query(sql, who.subject) { it.getLong("id") }.single()
+// The customer row is created on first sight, then locked: one confirm per customer at a time.
+private fun lockCustomer(who: Caller): Long {
+    Customers.insertIgnore {
+        it[externalSubject] = who.subject
+        it[email] = who.email
+    }
+    return Customers.select(Customers.id).where { Customers.externalSubject eq who.subject }
+        .forUpdate(ForUpdateOption.ForUpdate).single()[Customers.id]
 }
 
 // A savepoint lets the next advisor be tried after a clash aborts the statement.
@@ -120,21 +122,23 @@ private fun BranchTx.tryInsert(
     typeId: Long,
     slot: Span,
     day: LocalDate,
-): BookingView? {
-    val savepoint = conn.setSavepoint()
-    return try {
-        val id = conn.query(INSERT_BOOKING, customerId, advisorId, branchId, typeId, slot.start, slot.end, day) {
-            it.getLong("id")
-        }.single()
-        conn.releaseSavepoint(savepoint)
-        BookingView(id, branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "$day", "CONFIRMED", 1)
-    } catch (e: SQLException) {
-        conn.rollback(savepoint)
-        when (e.sqlState) {
-            EXCLUSION_VIOLATION -> null
-            UNIQUE_VIOLATION -> throw conflict("one_booking_per_day", cause = e)
-            else -> throw e
-        }
+): BookingView? = try {
+    val id = attempt {
+        Bookings.insert {
+            it[Bookings.customerId] = customerId
+            it[Bookings.advisorId] = advisorId
+            it[Bookings.branchId] = this@tryInsert.branchId
+            it[Bookings.typeId] = typeId
+            it[period] = slot
+            it[localDate] = day
+        }[Bookings.id]
+    }
+    BookingView(id, branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "$day", "CONFIRMED", 1)
+} catch (e: ExposedSQLException) {
+    when (e.violation) {
+        Violation.OVERLAP -> null
+        Violation.UNIQUE -> throw conflict("one_booking_per_day", cause = e)
+        else -> throw e
     }
 }
 

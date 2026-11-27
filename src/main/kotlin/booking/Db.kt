@@ -2,35 +2,61 @@ package booking
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import org.jetbrains.exposed.v1.core.DatabaseConfig
+import org.jetbrains.exposed.v1.core.ExposedSQLException
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.sql.Connection
-import java.sql.PreparedStatement
-import java.sql.ResultSet
-import java.time.Instant
-import java.time.ZoneOffset
 import javax.sql.DataSource
 
-/** Pooled Postgres access. Every call borrows a connection and returns it. */
-class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
-    /** Closes the pool. */
-    override fun close() = (ds as? AutoCloseable)?.close() ?: Unit
+private const val EXCLUSION_VIOLATION = "23P01"
+private const val UNIQUE_VIOLATION = "23505"
+private const val FOREIGN_KEY_VIOLATION = "23503"
 
-    /** Runs [block] in one transaction: commit on return, rollback on any throw. */
-    fun <T> tx(block: (Connection) -> T): T = ds.connection.use { c ->
-        c.autoCommit = false
-        var committed = false
-        try {
-            val result = block(c)
-            c.commit()
-            committed = true
-            result
-        } finally {
-            if (!committed) c.rollback()
-        }
+/** The constraint a failed statement broke, from its SQLState. */
+enum class Violation(val sqlState: String) {
+    /** The `booking_no_overlap` exclusion constraint: the advisor is busy then. */
+    OVERLAP(EXCLUSION_VIOLATION),
+
+    /** A unique index, such as `booking_one_per_day`. */
+    UNIQUE(UNIQUE_VIOLATION),
+
+    /** A foreign key that points at nothing. */
+    MISSING_REFERENCE(FOREIGN_KEY_VIOLATION),
+}
+
+/** The [Violation] behind this failure, or null for any other SQL error. */
+val ExposedSQLException.violation: Violation? get() = Violation.entries.firstOrNull { it.sqlState == sqlState }
+
+/**
+ * Pooled Postgres access through Exposed. Every transaction borrows a connection and returns it.
+ *
+ * Nested transactions are savepoints and a failed block is never retried, so a constraint clash surfaces at once.
+ */
+class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
+    private val database = Database.connect(
+        ds,
+        databaseConfig = DatabaseConfig {
+            useNestedTransactions = true
+            defaultMaxAttempts = 1
+            defaultIsolationLevel = Connection.TRANSACTION_READ_COMMITTED
+        },
+    )
+
+    /** Closes the pool. */
+    override fun close() {
+        TransactionManager.closeAndUnregister(database)
+        (ds as? AutoCloseable)?.close()
     }
 
-    /** Runs [block] on an autocommit connection. */
-    fun <T> read(block: (Connection) -> T): T = ds.connection.use(block)
+    /** Runs [block] in one transaction: commit on return, rollback on any throw. */
+    fun <T> tx(block: JdbcTransaction.() -> T): T = transaction(database, statement = block)
 }
+
+/** Runs [block] under a savepoint inside the open transaction: a SQL failure undoes only [block]. */
+internal fun <T> attempt(block: () -> T): T = transaction { block() }
 
 /** A pool beats the bare driver: a connection per request would pay login every time. */
 fun connect(cfg: DbConfig): Db = Db(
@@ -44,22 +70,3 @@ fun connect(cfg: DbConfig): Db = Db(
     ),
     cfg,
 )
-
-// Every JDBC parameter type we bind (numbers, text, booleans, dates) is Comparable.
-private fun PreparedStatement.bind(args: Array<out Comparable<*>>) {
-    args.forEachIndexed { i, a -> setObject(i + 1, if (a is Instant) a.atOffset(ZoneOffset.UTC) else a) }
-}
-
-/** Runs a query and maps every row. */
-fun <T> Connection.query(sql: String, vararg args: Comparable<*>, map: (ResultSet) -> T): List<T> =
-    prepareStatement(sql).use { ps ->
-        ps.bind(args)
-        ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
-    }
-
-/** Runs an INSERT, UPDATE or DELETE and returns the row count. */
-fun Connection.update(sql: String, vararg args: Comparable<*>): Int =
-    prepareStatement(sql).use { ps ->
-        ps.bind(args)
-        ps.executeUpdate()
-    }

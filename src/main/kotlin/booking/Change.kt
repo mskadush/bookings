@@ -1,21 +1,28 @@
 package booking
 
 import io.ktor.http.HttpStatusCode
-import java.sql.ResultSet
-import java.sql.SQLException
+import org.jetbrains.exposed.v1.core.ExposedSQLException
+import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.Op
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 
 private const val NEARBY = 5
-private const val EXCLUSION_VIOLATION = "23P01"
-private const val UNIQUE_VIOLATION = "23505"
 
-internal const val ROW_SQL = """
-    SELECT b.id, b.customer_id, b.advisor_id, b.branch_id, b.type_id, lower(b.period) AS lo, upper(b.period) AS hi,
-           b.local_date, b.status, b.version, t.skill_id, c.external_subject
-    FROM booking b JOIN appointment_type t ON t.id = b.type_id JOIN customer c ON c.id = b.customer_id"""
+// A booking with the skill its type needs and the customer who owns it.
+internal val BOOKING_ROWS = Bookings.join(AppointmentTypes, JoinType.INNER, Bookings.typeId, AppointmentTypes.id)
+    .join(Customers, JoinType.INNER, Bookings.customerId, Customers.id)
+
+// Locks only the booking row, not the type or the customer.
+internal val LOCK_BOOKING = ForUpdateOption.PostgreSQL.ForUpdate(null, Bookings)
 
 /** Who changed a booking: the audit label, and for a customer the subject that must own it. */
 class Actor(val label: String, val customerSubject: String? = null) {
@@ -29,6 +36,9 @@ internal class Target(val slot: Span, val day: LocalDate)
 
 /** A booking row read under its lock. */
 internal class Row(val view: BookingView, val slot: Span, val day: LocalDate, val skillId: Long, val subject: String) {
+    /** Matches this row only while its version is still the one read. */
+    fun versionIs(): Op<Boolean> = (Bookings.id eq view.id) and (Bookings.version eq view.version)
+
     /** The booking after a move: one version up. */
     fun moved(advisorId: Long, to: Target) = BookingView(
         view.id, view.branchId, advisorId, view.typeId, "${to.slot.start}", "${to.slot.end}", "${to.day}",
@@ -36,24 +46,24 @@ internal class Row(val view: BookingView, val slot: Span, val day: LocalDate, va
     )
 }
 
-internal fun ResultSet.row(): Row {
-    val lo = getObject("lo", OffsetDateTime::class.java).toInstant()
-    val hi = getObject("hi", OffsetDateTime::class.java).toInstant()
-    val day = getObject("local_date", LocalDate::class.java)
-    return Row(booking(), Span(lo, hi), day, getLong("skill_id"), getString("external_subject"))
-}
+internal fun ResultRow.row() = Row(
+    booking(), this[Bookings.period], this[Bookings.localDate], this[AppointmentTypes.skillId],
+    this[Customers.externalSubject],
+)
 
 /** The branch of a booking. It never changes, so it is read before the branch lock is taken. */
-fun Db.branchOf(bookingId: Long): Long =
-    read { c -> c.query("SELECT branch_id FROM booking WHERE id = ?", bookingId) { it.getLong(1) } }
-        .firstOrNull() ?: throw ApiError.notFound("booking")
+fun Db.branchOf(bookingId: Long): Long = tx {
+    Bookings.select(Bookings.branchId).where { Bookings.id eq bookingId }.firstOrNull()?.get(Bookings.branchId)
+} ?: throw ApiError.notFound("booking")
 
 private fun stale() = ApiError(HttpStatusCode.Conflict, "stale_version")
 
 // Branch lock first (the caller), then the booking row. A stale version is re-read by the client, never retried.
 private fun BranchTx.lockRow(id: Long, version: Int, actor: Actor): Row {
-    val row = conn.query("$ROW_SQL WHERE b.id = ? AND b.branch_id = ? FOR UPDATE OF b", id, branchId) { it.row() }
-        .firstOrNull()
+    val row = BOOKING_ROWS.selectAll()
+        .where { (Bookings.id eq id) and (Bookings.branchId eq branchId) }
+        .forUpdate(LOCK_BOOKING)
+        .firstOrNull()?.row()
     val refusal = when {
         row == null || (actor.customerSubject != null && actor.customerSubject != row.subject) ->
             ApiError.notFound("booking")
@@ -68,10 +78,10 @@ private fun BranchTx.lockRow(id: Long, version: Int, actor: Actor): Row {
 /** Moves a CONFIRMED row to a new status. [mail] adds an outbox row; without it the change is audit only. */
 internal fun BranchTx.setStatus(row: Row, status: String, mail: Boolean, who: String): BookingView {
     val next = row.view.version + 1
-    val rows = conn.update(
-        "UPDATE booking SET status = ?, version = version + 1 WHERE id = ? AND version = ?",
-        status, row.view.id, row.view.version,
-    )
+    val rows = Bookings.update({ row.versionIs() }) {
+        it[Bookings.status] = status
+        it[version] = next
+    }
     if (rows == 0) throw stale()
     record(row.view.id, status, next, who, mail)
     return BookingView(
@@ -81,24 +91,22 @@ internal fun BranchTx.setStatus(row: Row, status: String, mail: Boolean, who: St
 }
 
 // A savepoint lets the next advisor be tried after a clash aborts the statement.
-private fun BranchTx.tryUpdate(row: Row, advisorId: Long, to: Target): BookingView? {
-    val savepoint = conn.setSavepoint()
-    return try {
-        val rows = conn.update(
-            "UPDATE booking SET advisor_id = ?, period = tstzrange(?, ?, '[)'), local_date = ?, " +
-                "version = version + 1 WHERE id = ? AND version = ?",
-            advisorId, to.slot.start, to.slot.end, to.day, row.view.id, row.view.version,
-        )
-        check(rows == 1) { "booking changed under its row lock" }
-        conn.releaseSavepoint(savepoint)
-        row.moved(advisorId, to)
-    } catch (e: SQLException) {
-        conn.rollback(savepoint)
-        when (e.sqlState) {
-            EXCLUSION_VIOLATION -> null
-            UNIQUE_VIOLATION -> throw conflict("one_booking_per_day", cause = e)
-            else -> throw e
+private fun tryUpdate(row: Row, advisorId: Long, to: Target): BookingView? = try {
+    val rows = attempt {
+        Bookings.update({ row.versionIs() }) {
+            it[Bookings.advisorId] = advisorId
+            it[period] = to.slot
+            it[localDate] = to.day
+            it[version] = row.view.version + 1
         }
+    }
+    check(rows == 1) { "booking changed under its row lock" }
+    row.moved(advisorId, to)
+} catch (e: ExposedSQLException) {
+    when (e.violation) {
+        Violation.OVERLAP -> null
+        Violation.UNIQUE -> throw conflict("one_booking_per_day", cause = e)
+        else -> throw e
     }
 }
 
@@ -126,9 +134,9 @@ fun Db.reschedule(clock: Clock, id: Long, version: Int, start: Instant, actor: A
     inBranchTx(branchOf(id), LockMode.SHARED) {
         val row = lockRow(id, version, actor)
         val duration = row.slot.length()
-        val branch = conn.branchInfo(branchId)
+        val branch = branchInfo(branchId)
         val slot = Span(start, start.plus(duration))
-        val day = conn.loadDay(branchId, row.skillId, branch, start.atZone(branch.zone).toLocalDate())
+        val day = loadDay(branchId, row.skillId, branch, start.atZone(branch.zone).toLocalDate())
         val now = clock.instant()
         day.rejection(slot, now)?.let { throw ApiError(HttpStatusCode.UnprocessableEntity, it) }
         val advisors = day.ignoringBookings().freeAdvisors(slot).sortedBy { it != row.view.advisorId }

@@ -5,43 +5,23 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import kotlinx.serialization.Serializable
-import java.sql.Connection
-import java.sql.ResultSet
+import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.exists
+import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.OffsetDateTime
 import java.time.ZoneId
 
 private const val PAGE_SIZE = 10
-
-private const val BRANCH_SQL = """
-    SELECT b.time_zone, k.booking_window_days, k.min_lead_minutes
-    FROM branch b JOIN bank k ON k.id = b.bank_id WHERE b.id = ?"""
-private const val TYPE_SQL = "SELECT id, name, duration_minutes, skill_id FROM appointment_type"
-private const val HOURS_SQL =
-    "SELECT open_time, close_time FROM opening_hours WHERE branch_id = ? AND day_of_week = ?"
-private const val CLOSURES_SQL = """
-    SELECT lower(period) AS lo, upper(period) AS hi
-    FROM closure WHERE branch_id = ? AND period && tstzrange(?, ?, '[)')"""
-private const val ADVISORS_SQL = """
-    SELECT a.id FROM advisor a JOIN advisor_skill k ON k.advisor_id = a.id
-    WHERE a.branch_id = ? AND a.active AND k.skill_id = ? ORDER BY a.id"""
-private const val SHIFTS_SQL = """
-    SELECT s.advisor_id, s.kind, lower(s.period) AS lo, upper(s.period) AS hi
-    FROM advisor_shift s JOIN advisor a ON a.id = s.advisor_id JOIN advisor_skill k ON k.advisor_id = a.id
-    WHERE a.branch_id = ? AND a.active AND k.skill_id = ? AND s.period && tstzrange(?, ?, '[)')"""
-private const val BOOKED_SQL = """
-    SELECT s.advisor_id, lower(s.period) AS lo, upper(s.period) AS hi
-    FROM booking s JOIN advisor a ON a.id = s.advisor_id JOIN advisor_skill k ON k.advisor_id = a.id
-    WHERE a.branch_id = ? AND a.active AND k.skill_id = ? AND s.status <> 'CANCELLED'
-      AND s.period && tstzrange(?, ?, '[)')"""
-private const val BRANCHES_SQL = """
-    SELECT b.id, b.name FROM branch b WHERE EXISTS (
-      SELECT 1 FROM advisor a JOIN advisor_skill k ON k.advisor_id = a.id
-      WHERE a.branch_id = b.id AND a.active AND k.skill_id = ?)
-    ORDER BY b.name, b.id LIMIT $PAGE_SIZE OFFSET ?"""
 
 /** A branch's time zone and booking rules. */
 data class BranchInfo(val zone: ZoneId, val rules: Rules)
@@ -60,39 +40,52 @@ data class FreeTimesResponse(val timeZone: String, val starts: List<String>)
 
 private class ShiftRow(val advisorId: Long, val kind: String, val span: Span)
 
-private fun ResultSet.span() = Span(
-    getObject("lo", OffsetDateTime::class.java).toInstant(),
-    getObject("hi", OffsetDateTime::class.java).toInstant(),
+private fun ResultRow.type() = AppointmentType(
+    this[AppointmentTypes.id], this[AppointmentTypes.name], this[AppointmentTypes.durationMinutes],
+    this[AppointmentTypes.skillId],
 )
 
-private fun ResultSet.type() =
-    AppointmentType(getLong("id"), getString("name"), getInt("duration_minutes"), getLong("skill_id"))
+// Advisors of a table's rows who hold the skill asked for; the caller filters branch, skill and activity.
+private fun Table.withSkilledAdvisor(advisor: Column<Long>) =
+    join(Advisors, JoinType.INNER, advisor, Advisors.id)
+        .join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
 
-/** The zone and rules of a branch, or 404. */
-fun Connection.branchInfo(branchId: Long): BranchInfo =
-    query(BRANCH_SQL, branchId) {
-        val lead = Duration.ofMinutes(it.getLong("min_lead_minutes"))
-        BranchInfo(ZoneId.of(it.getString("time_zone")), Rules(it.getInt("booking_window_days"), lead))
-    }.firstOrNull() ?: throw ApiError.notFound("branch")
+/** The zone and rules of a branch, or 404. Runs inside a transaction. */
+fun branchInfo(branchId: Long): BranchInfo =
+    Branches.join(Banks, JoinType.INNER, Branches.bankId, Banks.id)
+        .select(Branches.timeZone, Banks.bookingWindowDays, Banks.minLeadMinutes)
+        .where { Branches.id eq branchId }
+        .firstOrNull()
+        ?.let {
+            val lead = Duration.ofMinutes(it[Banks.minLeadMinutes].toLong())
+            BranchInfo(ZoneId.of(it[Branches.timeZone]), Rules(it[Banks.bookingWindowDays], lead))
+        } ?: throw ApiError.notFound("branch")
 
-/** The appointment type, or 422. */
-fun Connection.appointmentType(id: Long): AppointmentType =
-    query("$TYPE_SQL WHERE id = ?", id) { it.type() }.firstOrNull()
+/** The appointment type, or 422. Runs inside a transaction. */
+fun appointmentType(id: Long): AppointmentType =
+    AppointmentTypes.selectAll().where { AppointmentTypes.id eq id }.firstOrNull()?.type()
         ?: throw ApiError(HttpStatusCode.UnprocessableEntity, "unknown_type")
 
-/** Reads the inputs of one branch, skill and local day. */
-fun Connection.loadDay(branchId: Long, skillId: Long, branch: BranchInfo, day: LocalDate): DayData {
-    val from = day.atStartOfDay(branch.zone).toInstant()
-    val to = day.plusDays(1).atStartOfDay(branch.zone).toInstant()
-    val hours = query(HOURS_SQL, branchId, day.dayOfWeek.value) {
-        Hours(it.getObject("open_time", LocalTime::class.java), it.getObject("close_time", LocalTime::class.java))
-    }.firstOrNull()
-    val closures = query(CLOSURES_SQL, branchId, from, to) { it.span() }
-    val ids = query(ADVISORS_SQL, branchId, skillId) { it.getLong("id") }
-    val shifts = query(SHIFTS_SQL, branchId, skillId, from, to) {
-        ShiftRow(it.getLong("advisor_id"), it.getString("kind"), it.span())
-    }
-    val booked = query(BOOKED_SQL, branchId, skillId, from, to) { it.getLong("advisor_id") to it.span() }
+/** Reads the inputs of one branch, skill and local day. Runs inside a transaction. */
+fun loadDay(branchId: Long, skillId: Long, branch: BranchInfo, day: LocalDate): DayData {
+    val window = Span(day.atStartOfDay(branch.zone).toInstant(), day.plusDays(1).atStartOfDay(branch.zone).toInstant())
+    val hours = OpeningHours.selectAll()
+        .where { (OpeningHours.branchId eq branchId) and (OpeningHours.dayOfWeek eq day.dayOfWeek.value) }
+        .firstOrNull()?.let { Hours(it[OpeningHours.openTime], it[OpeningHours.closeTime]) }
+    val closures = Closures.select(Closures.period)
+        .where { (Closures.branchId eq branchId) and (Closures.period overlaps window) }
+        .map { it[Closures.period] }
+    val skilled = (Advisors.branchId eq branchId) and (Advisors.active eq true) and (AdvisorSkills.skillId eq skillId)
+    val ids = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
+        .select(Advisors.id).where { skilled }.orderBy(Advisors.id).map { it[Advisors.id] }
+    val shifts = AdvisorShifts.withSkilledAdvisor(AdvisorShifts.advisorId)
+        .select(AdvisorShifts.advisorId, AdvisorShifts.kind, AdvisorShifts.period)
+        .where { skilled and (AdvisorShifts.period overlaps window) }
+        .map { ShiftRow(it[AdvisorShifts.advisorId], it[AdvisorShifts.kind], it[AdvisorShifts.period]) }
+    val booked = Bookings.withSkilledAdvisor(Bookings.advisorId)
+        .select(Bookings.advisorId, Bookings.period)
+        .where { skilled and (Bookings.status neq "CANCELLED") and (Bookings.period overlaps window) }
+        .map { it[Bookings.advisorId] to it[Bookings.period] }
     val advisors = ids.map { id ->
         val mine = shifts.filter { it.advisorId == id }
         AdvisorDay(
@@ -105,29 +98,37 @@ fun Connection.loadDay(branchId: Long, skillId: Long, branch: BranchInfo, day: L
     return DayData(branch.zone, day, branch.rules, hours, closures, advisors)
 }
 
+// Branches with at least one active advisor who holds the skill, a page at a time.
+private fun branchesWithSkill(skillId: Long, offset: Long): List<BranchSummary> {
+    val staffed = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
+        .select(Advisors.id)
+        .where {
+            (Advisors.branchId eq Branches.id) and (Advisors.active eq true) and (AdvisorSkills.skillId eq skillId)
+        }
+    return Branches.selectAll().where { exists(staffed) }
+        .orderBy(Branches.name to SortOrder.ASC, Branches.id to SortOrder.ASC).limit(PAGE_SIZE).offset(offset)
+        .map { BranchSummary(it[Branches.id], it[Branches.name]) }
+}
+
 /** Picker routes: services, branches by skill, free times of a day. */
 fun Route.pickerRoutes(db: Db, clock: Clock) {
     get("/types") {
-        call.respond(db.reading { c -> c.query("$TYPE_SQL ORDER BY id") { it.type() } })
+        call.respond(db.reading { AppointmentTypes.selectAll().orderBy(AppointmentTypes.id).map { it.type() } })
     }
     get("/branches") {
         val skill = call.long("skill")
         val offset = (call.parameters["page"]?.toLong() ?: 0L) * PAGE_SIZE
-        call.respond(
-            db.reading { c ->
-                c.query(BRANCHES_SQL, skill, offset) { BranchSummary(it.getLong("id"), it.getString("name")) }
-            },
-        )
+        call.respond(db.reading { branchesWithSkill(skill, offset) })
     }
     get("/branches/{id}/free") {
         val branchId = call.long("id")
         val typeId = call.long("type")
         val day = call.day()
         call.respond(
-            db.reading { c ->
-                val type = c.appointmentType(typeId)
-                val branch = c.branchInfo(branchId)
-                val data = c.loadDay(branchId, type.skillId, branch, day)
+            db.reading {
+                val type = appointmentType(typeId)
+                val branch = branchInfo(branchId)
+                val data = loadDay(branchId, type.skillId, branch, day)
                 val starts = data.freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), clock.instant())
                 FreeTimesResponse(branch.zone.id, starts.map { it.toString() })
             },

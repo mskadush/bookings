@@ -2,15 +2,20 @@ package booking
 
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.sql.Connection
+import org.jetbrains.exposed.v1.core.TextColumnType
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 
 /** How a transaction holds the branch row. */
-enum class LockMode(val clause: String) {
+enum class LockMode(val option: ForUpdateOption) {
     /** Schedule writes: waits for every confirm in flight. */
-    EXCLUSIVE("FOR UPDATE"),
+    EXCLUSIVE(ForUpdateOption.ForUpdate),
 
     /** Confirm: many at once, blocked while a schedule write is open. */
-    SHARED("FOR SHARE"),
+    SHARED(ForUpdateOption.PostgreSQL.ForShare),
 }
 
 /**
@@ -18,17 +23,18 @@ enum class LockMode(val clause: String) {
  *
  * Only [inBranchTx] builds one, so no write path can skip the lock.
  */
-class BranchTx internal constructor(val conn: Connection, val branchId: Long, private val mode: LockMode) {
-    /** The connection for schedule writes. Refuses a shared lock. */
-    val writeConn: Connection
-        get() = conn.also { check(mode == LockMode.EXCLUSIVE) { "schedule writes need the exclusive branch lock" } }
+class BranchTx internal constructor(val branchId: Long, private val mode: LockMode) {
+    /** Refuses a schedule write under a shared lock. */
+    internal fun requireExclusive() = check(mode == LockMode.EXCLUSIVE) {
+        "schedule writes need the exclusive branch lock"
+    }
 }
 
 /** The only place that locks a branch row. Rolls back if [block] throws. */
-fun <T> Db.inBranchTx(branchId: Long, mode: LockMode, block: BranchTx.() -> T): T = tx { c ->
-    val found = c.query("SELECT id FROM branch WHERE id = ? ${mode.clause}", branchId) { it.getLong(1) }
-    if (found.isEmpty()) throw ApiError.notFound("branch")
-    BranchTx(c, branchId, mode).block()
+fun <T> Db.inBranchTx(branchId: Long, mode: LockMode, block: BranchTx.() -> T): T = tx {
+    val missing = Branches.select(Branches.id).where { Branches.id eq branchId }.forUpdate(mode.option).empty()
+    if (missing) throw ApiError.notFound("branch")
+    BranchTx(branchId, mode).block()
 }
 
 /** Mail (when [mail]), audit and NOTIFY for one change, in the change's own transaction. */
@@ -40,11 +46,19 @@ internal fun BranchTx.record(bookingId: Long, what: String, version: Int, who: S
         put("version", version)
     }.toString()
     if (mail) {
-        conn.update(
-            "INSERT INTO outbox (booking_id, event, version, payload) VALUES (?, ?, ?, ?::jsonb)",
-            bookingId, what, version, payload,
-        )
+        Outbox.insert {
+            it[Outbox.bookingId] = bookingId
+            it[event] = what
+            it[Outbox.version] = version
+            it[Outbox.payload] = payload
+        }
     }
-    conn.update("INSERT INTO audit (booking_id, who, what) VALUES (?, ?, ?)", bookingId, who, what)
-    conn.query("SELECT pg_notify(?, ?)", "branch_$branchId", payload) { it.getString(1) }
+    Audit.insert {
+        it[Audit.bookingId] = bookingId
+        it[Audit.who] = who
+        it[Audit.what] = what
+    }
+    // NOTIFY has no DSL form; pg_notify takes the channel and payload as parameters.
+    val text = TextColumnType()
+    TransactionManager.current().exec("SELECT pg_notify(?, ?)", listOf(text to "branch_$branchId", text to payload))
 }

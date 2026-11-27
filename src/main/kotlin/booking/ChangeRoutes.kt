@@ -11,13 +11,13 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-
-private const val DAY_SQL = """
-    SELECT id, branch_id, advisor_id, type_id, lower(period) AS lo, upper(period) AS hi, local_date, status, version
-    FROM booking WHERE branch_id = ? AND local_date = ? ORDER BY lower(period), id"""
 
 /** The version the client read. */
 @Serializable
@@ -73,9 +73,12 @@ fun Route.staffBookingRoutes(db: Db, clock: Clock, events: BranchEvents) {
         call.staffFor(db, clock, branchId)
         val requested = call.parameters["day"]?.let { LocalDate.parse(it) }
         call.respond(
-            db.reading { c ->
-                val day = requested ?: LocalDate.now(clock.withZone(c.branchInfo(branchId).zone))
-                c.query(DAY_SQL, branchId, day) { it.booking() }
+            db.reading {
+                val day = requested ?: LocalDate.now(clock.withZone(branchInfo(branchId).zone))
+                Bookings.selectAll()
+                    .where { (Bookings.branchId eq branchId) and (Bookings.localDate eq day) }
+                    .orderBy(Bookings.period to SortOrder.ASC, Bookings.id to SortOrder.ASC)
+                    .map { it.booking() }
             },
         )
     }
