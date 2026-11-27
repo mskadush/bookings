@@ -23,11 +23,11 @@ class ArchTest {
     private val branchLock = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.forUpdate")
 
     @Test
-    fun `schedule tables are written only by BranchTx functions in ScheduleRepository`() {
+    fun `schedule tables are written only by BranchTx functions of the schedule repositories`() {
         assertTrue(sources.isNotEmpty())
         for (file in sources) {
             val writes = scheduleWrite.findAll(file.readText()).toList()
-            if (file.name != "ScheduleRepository.kt") {
+            if (file.name !in setOf("ScheduleRepository.kt", "AdvisorRepository.kt")) {
                 assertEquals(emptyList(), writes.map { it.value }, "${file.name} writes a schedule table")
             } else {
                 val chunks = file.readText().split(Regex("(?m)^(?=(private |internal )?fun )"))
@@ -49,7 +49,7 @@ class ArchTest {
 
     @Test
     fun `reassign and schedule services import no Exposed`() {
-        for (file in sources.filter { it.name == "ReassignService.kt" || it.name == "ScheduleService.kt" }) {
+        for (file in sources.filter { it.name in setOf("ReassignService.kt", "ScheduleService.kt", "AdvisorService.kt") }) {
             assertTrue("org.jetbrains.exposed" !in file.readText(), "${file.name} imports Exposed")
         }
     }

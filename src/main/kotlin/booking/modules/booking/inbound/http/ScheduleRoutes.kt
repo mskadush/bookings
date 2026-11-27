@@ -5,6 +5,7 @@ import booking.models.BranchId
 import booking.models.ClosureId
 import booking.models.ShiftId
 import booking.models.SkillId
+import booking.modules.booking.domain.AdvisorService
 import booking.modules.booking.domain.ScheduleService
 import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.ShiftKind
@@ -52,7 +53,7 @@ private fun ApplicationCall.window() = Span(
 private fun SpanBody.span() = Span(Instant.parse(from), Instant.parse(to))
 
 /** Manager routes that change a schedule. Each runs under the exclusive branch lock, then reconciles bookings. */
-fun Route.scheduleRoutes(db: Db, clock: Clock, schedule: ScheduleService) {
+fun Route.scheduleRoutes(db: Db, clock: Clock, schedule: ScheduleService, advisors: AdvisorService) {
     route("/staff/branches/{id}") {
         put("/opening-hours/{dow}") {
             val body = call.receive<HoursBody>()
@@ -74,13 +75,13 @@ fun Route.scheduleRoutes(db: Db, clock: Clock, schedule: ScheduleService) {
             schedule.removeClosure(m.ctx, m.branchId, closureId)
             call.respond(HttpStatusCode.NoContent)
         }
-        scheduleReads(db, clock, schedule)
-        advisorRoutes(db, clock, schedule)
+        scheduleReads(db, clock, schedule, advisors)
+        advisorRoutes(db, clock, schedule, advisors)
     }
 }
 
 /** Manager reads for the schedule screen: closures, advisors and one advisor's shifts in a window. */
-private fun Route.scheduleReads(db: Db, clock: Clock, schedule: ScheduleService) {
+private fun Route.scheduleReads(db: Db, clock: Clock, schedule: ScheduleService, advisors: AdvisorService) {
     get("/closures") {
         val window = call.window()
         val m = call.managed(db, clock)
@@ -88,7 +89,7 @@ private fun Route.scheduleReads(db: Db, clock: Clock, schedule: ScheduleService)
     }
     get("/advisors") {
         val m = call.managed(db, clock)
-        call.respond(schedule.advisors(m.ctx, m.branchId))
+        call.respond(advisors.advisors(m.ctx, m.branchId))
     }
     get("/advisors/{advisor}/shifts") {
         val advisorId = AdvisorId(call.uuid("advisor"))
@@ -98,7 +99,7 @@ private fun Route.scheduleReads(db: Db, clock: Clock, schedule: ScheduleService)
     }
 }
 
-private fun Route.advisorRoutes(db: Db, clock: Clock, schedule: ScheduleService) {
+private fun Route.advisorRoutes(db: Db, clock: Clock, schedule: ScheduleService, advisors: AdvisorService) {
     route("/advisors/{advisor}") {
         post("/shifts") {
             val body = call.receive<SpanBody>()
@@ -119,21 +120,21 @@ private fun Route.advisorRoutes(db: Db, clock: Clock, schedule: ScheduleService)
             val advisorId = AdvisorId(call.uuid("advisor"))
             val skillId = SkillId(call.uuid("skill"))
             val m = call.managed(db, clock)
-            schedule.grantSkill(m.ctx, m.branchId, advisorId, skillId)
+            advisors.grantSkill(m.ctx, m.branchId, advisorId, skillId)
             call.respond(HttpStatusCode.NoContent)
         }
         delete("/skills/{skill}") {
             val advisorId = AdvisorId(call.uuid("advisor"))
             val skillId = SkillId(call.uuid("skill"))
             val m = call.managed(db, clock)
-            schedule.revokeSkill(m.ctx, m.branchId, advisorId, skillId)
+            advisors.revokeSkill(m.ctx, m.branchId, advisorId, skillId)
             call.respond(HttpStatusCode.NoContent)
         }
         put("/active") {
             val body = call.receive<ActiveBody>()
             val advisorId = AdvisorId(call.uuid("advisor"))
             val m = call.managed(db, clock)
-            schedule.setActive(m.ctx, m.branchId, advisorId, body.active)
+            advisors.setActive(m.ctx, m.branchId, advisorId, body.active)
             call.respond(HttpStatusCode.NoContent)
         }
     }

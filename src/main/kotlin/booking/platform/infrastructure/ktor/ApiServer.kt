@@ -1,5 +1,6 @@
 package booking.platform.infrastructure.ktor
 
+import booking.modules.booking.domain.AdvisorService
 import booking.modules.booking.domain.ReassignService
 import booking.modules.booking.domain.ScheduleService
 import booking.modules.booking.inbound.http.confirmRoute
@@ -48,7 +49,10 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
     installAuth(customerAuth, staffAuth)
     val events = BranchNotificationSource(db.cfg)
     monitor.subscribe(ApplicationStopped) { events.close() }
-    val schedule = ScheduleService(db, BranchLock(db), ReassignService(clock))
+    val lock = BranchLock(db)
+    val reassign = ReassignService(clock)
+    val schedule = ScheduleService(db, lock, reassign)
+    val advisors = AdvisorService(db, lock, reassign)
     routing {
         get("/healthz") { call.respondText("ok") }
         authenticate("customer") {
@@ -58,7 +62,7 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
         }
         authenticate("staff") {
             staffMeRoute(db, clock)
-            scheduleRoutes(db, clock, schedule)
+            scheduleRoutes(db, clock, schedule, advisors)
             staffBookingRoutes(db, clock, events)
         }
     }

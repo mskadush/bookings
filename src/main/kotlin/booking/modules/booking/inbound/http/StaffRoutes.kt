@@ -1,6 +1,7 @@
 package booking.modules.booking.inbound.http
 
 import booking.models.Assignment
+import booking.models.BranchId
 import booking.modules.booking.outbound.persistence.models.Branches
 import booking.modules.booking.outbound.persistence.models.StaffAssignments
 import booking.modules.booking.outbound.persistence.reading
@@ -32,7 +33,7 @@ fun Route.staffMeRoute(db: Db, clock: Clock) {
                     val today = LocalDate.now(clock.withZone(ZoneId.of(it[Branches.timeZone])))
                     today >= it[StaffAssignments.validFrom] && today <= it[StaffAssignments.validTo]
                 }
-                .map { Assignment(it[StaffAssignments.branchId], it[StaffAssignments.role]) }
+                .map { Assignment(BranchId(it[StaffAssignments.branchId]), it[StaffAssignments.role]) }
         }
         call.respond(rows)
     }

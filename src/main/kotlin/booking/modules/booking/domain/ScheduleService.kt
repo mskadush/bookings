@@ -1,13 +1,11 @@
 package booking.modules.booking.domain
 
-import booking.models.Advisor
 import booking.models.AdvisorId
 import booking.models.BranchId
 import booking.models.Closure
 import booking.models.ClosureId
 import booking.models.Shift
 import booking.models.ShiftId
-import booking.models.SkillId
 import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
@@ -16,15 +14,11 @@ import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.LockMode
 import booking.modules.booking.outbound.persistence.addClosure
 import booking.modules.booking.outbound.persistence.addShift
-import booking.modules.booking.outbound.persistence.advisorsOf
 import booking.modules.booking.outbound.persistence.closures
-import booking.modules.booking.outbound.persistence.grantSkill
 import booking.modules.booking.outbound.persistence.putOpeningHours
 import booking.modules.booking.outbound.persistence.reading
 import booking.modules.booking.outbound.persistence.removeClosure
 import booking.modules.booking.outbound.persistence.removeShift
-import booking.modules.booking.outbound.persistence.revokeSkill
-import booking.modules.booking.outbound.persistence.setActive
 import booking.modules.booking.outbound.persistence.shiftsOf
 import booking.platform.infrastructure.persistence.Db
 import za.skadush.framework.context.RequestContext
@@ -73,29 +67,8 @@ class ScheduleService(private val db: Db, private val lock: BranchLock, private 
             settle(ctx, advisorId)
         }
 
-    suspend fun grantSkill(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, skillId: SkillId) =
-        write(branchId) {
-            grantSkill(advisorId, skillId)
-            settle(ctx, advisorId)
-        }
-
-    suspend fun revokeSkill(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, skillId: SkillId) =
-        write(branchId) {
-            revokeSkill(advisorId, skillId)
-            settle(ctx, advisorId)
-        }
-
-    suspend fun setActive(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, active: Boolean) =
-        write(branchId) {
-            setActive(advisorId, active)
-            settle(ctx, advisorId)
-        }
-
     suspend fun closures(ctx: RequestContext, branchId: BranchId, window: Span): List<Closure> =
         db.reading { closures(branchId, window) }
-
-    suspend fun advisors(ctx: RequestContext, branchId: BranchId): List<Advisor> =
-        db.reading { advisorsOf(branchId) }
 
     suspend fun shifts(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, window: Span): List<Shift> =
         db.reading { shiftsOf(branchId, advisorId, window) }

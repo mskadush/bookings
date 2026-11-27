@@ -1,18 +1,15 @@
 package booking.modules.booking.outbound.persistence
 
-import booking.models.Advisor
 import booking.models.AdvisorId
 import booking.models.BranchId
 import booking.models.Closure
 import booking.models.ClosureId
 import booking.models.Shift
 import booking.models.ShiftId
-import booking.models.SkillId
 import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.outbound.persistence.models.AdvisorShifts
-import booking.modules.booking.outbound.persistence.models.AdvisorSkills
 import booking.modules.booking.outbound.persistence.models.Advisors
 import booking.modules.booking.outbound.persistence.models.Closures
 import booking.modules.booking.outbound.persistence.models.OpeningHours
@@ -21,13 +18,10 @@ import booking.platform.infrastructure.persistence.columns.overlaps
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
-import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsert
 import java.time.DayOfWeek
 
@@ -81,39 +75,6 @@ fun BranchTx.removeShift(advisorId: AdvisorId, shiftId: ShiftId) {
     if (rows == 0) throw notFound("shift")
 }
 
-/** Gives an advisor of this branch a skill. Repeating it is fine. */
-fun BranchTx.grantSkill(advisorId: AdvisorId, skillId: SkillId) {
-    requireExclusive()
-    advisorHere(advisorId)
-    AdvisorSkills.insertIgnore {
-        it[AdvisorSkills.advisorId] = advisorId.value
-        it[AdvisorSkills.skillId] = skillId.value
-    }
-}
-
-/** Takes a skill from an advisor of this branch. */
-fun BranchTx.revokeSkill(advisorId: AdvisorId, skillId: SkillId) {
-    requireExclusive()
-    advisorHere(advisorId)
-    val advisor = advisorId.value
-    val skill = skillId.value
-    AdvisorSkills.deleteWhere { (AdvisorSkills.advisorId eq advisor) and (AdvisorSkills.skillId eq skill) }
-}
-
-/** Switches an advisor of this branch on or off. */
-fun BranchTx.setActive(advisorId: AdvisorId, active: Boolean) {
-    requireExclusive()
-    advisorHere(advisorId)
-    Advisors.update({ Advisors.id eq advisorId.value }) { it[Advisors.active] = active }
-}
-
-private fun BranchTx.advisorHere(advisorId: AdvisorId) {
-    val found = Advisors.select(Advisors.id)
-        .where { (Advisors.id eq advisorId.value) and (Advisors.branchId eq branchId.value) }
-        .empty()
-    if (found) throw notFound("advisor")
-}
-
 /** The closures of a branch that overlap [window], oldest first. */
 fun ReadTx.closures(branchId: BranchId, window: Span): List<Closure> = Closures.selectAll()
     .where { (Closures.branchId eq branchId.value) and (Closures.period overlaps window) }
@@ -122,21 +83,6 @@ fun ReadTx.closures(branchId: BranchId, window: Span): List<Closure> = Closures.
         val span = it[Closures.period]
         Closure(ClosureId(it[Closures.id]), "${span.start}", "${span.end}", it[Closures.reason])
     }
-
-/** The advisors of a branch with their skills. */
-fun ReadTx.advisorsOf(branchId: BranchId): List<Advisor> {
-    val advisors = Advisors.selectAll().where { Advisors.branchId eq branchId.value }.orderBy(Advisors.id).toList()
-    val skills = AdvisorSkills.selectAll()
-        .where { AdvisorSkills.advisorId inList advisors.map { it[Advisors.id] } }
-        .orderBy(AdvisorSkills.skillId)
-        .groupBy({ it[AdvisorSkills.advisorId] }, { SkillId(it[AdvisorSkills.skillId]) })
-    return advisors.map {
-        Advisor(
-            AdvisorId(it[Advisors.id]), it[Advisors.staffSubject], it[Advisors.active],
-            skills[it[Advisors.id]].orEmpty(),
-        )
-    }
-}
 
 /** The shifts and leave of one advisor of the branch that overlap [window]. */
 fun ReadTx.shiftsOf(branchId: BranchId, advisorId: AdvisorId, window: Span): List<Shift> {
