@@ -23,7 +23,6 @@ import booking.modules.booking.outbound.persistence.models.Closures
 import booking.modules.booking.outbound.persistence.models.OpeningHours
 import booking.platform.infrastructure.ktor.conflict
 import booking.platform.infrastructure.ktor.notFound
-import booking.platform.infrastructure.ktor.day
 import booking.platform.infrastructure.persistence.columns.overlaps
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.JoinType
@@ -40,8 +39,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
-
-private const val PAGE_SIZE = 10
 
 private class ShiftRow(val advisorId: AdvisorId, val kind: String, val span: Span)
 
@@ -132,8 +129,8 @@ fun ReadTx.loadDay(branchId: BranchId, skillId: SkillId, branch: BranchInfo, day
     return DayData(branch.zone, day, branch.rules, hours, closures, advisors)
 }
 
-// Branches with at least one active advisor who holds the skill, a page (from 0) at a time.
-fun ReadTx.branchesWithSkill(skillId: SkillId, page: Long): List<BranchSummary> {
+// Branches with at least one active advisor who holds the skill; the route pages them.
+fun ReadTx.branchesWithSkill(skillId: SkillId): List<BranchSummary> {
     val staffed = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
         .select(Advisors.id)
         .where {
@@ -141,6 +138,6 @@ fun ReadTx.branchesWithSkill(skillId: SkillId, page: Long): List<BranchSummary> 
                 (AdvisorSkills.skillId eq skillId.value)
         }
     return Branches.selectAll().where { exists(staffed) }
-        .orderBy(Branches.name to SortOrder.ASC, Branches.id to SortOrder.ASC).limit(PAGE_SIZE).offset(page * PAGE_SIZE)
+        .orderBy(Branches.name to SortOrder.ASC, Branches.id to SortOrder.ASC)
         .map { BranchSummary(BranchId(it[Branches.id]), it[Branches.name]) }
 }

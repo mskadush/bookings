@@ -22,9 +22,8 @@ class AvailabilityService(private val db: Db, private val clock: Clock) {
     /** Every appointment type, by name. */
     suspend fun types(): List<AppointmentType> = db.reading { appointmentTypes() }
 
-    /** One page (from 0) of the branches with an active advisor who holds [skill]. */
-    suspend fun branches(skill: SkillId, page: Long): List<BranchSummary> =
-        db.reading { branchesWithSkill(skill, page) }
+    /** The branches with an active advisor who holds [skill], by name. */
+    suspend fun branches(skill: SkillId): List<BranchSummary> = db.reading { branchesWithSkill(skill) }
 
     /** The free start times of [typeId] at [branchId] on [day], in the branch's zone. */
     suspend fun freeTimes(branchId: BranchId, typeId: AppointmentTypeId, day: LocalDate): FreeDay = db.reading {

@@ -8,71 +8,74 @@ import booking.modules.booking.domain.CalendarService
 import booking.modules.booking.domain.StaffAccessService
 import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.domain.models.Operations
+import booking.modules.booking.inbound.http.models.BookingResponse
 import booking.modules.booking.inbound.http.models.StatusBody
 import booking.modules.booking.inbound.http.models.VersionBody
-import booking.platform.infrastructure.auth.STAFF
-import booking.platform.infrastructure.auth.requestContext
-import booking.platform.infrastructure.ktor.uuid
-import io.ktor.http.CacheControl
-import io.ktor.http.ContentType
-import io.ktor.server.application.ApplicationCall
-import io.ktor.server.request.receive
-import io.ktor.server.response.cacheControl
+import booking.modules.booking.inbound.http.models.toResponse
+import booking.modules.booking.inbound.http.resources.CalendarResource
+import booking.modules.booking.inbound.http.resources.EventsResource
+import booking.modules.booking.inbound.http.resources.StaffCancelResource
+import booking.modules.booking.inbound.http.resources.StaffStatusResource
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondTextWriter
 import io.ktor.server.routing.Route
-import io.ktor.server.routing.get
-import io.ktor.server.routing.post
+import io.ktor.server.routing.RoutingContext
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import za.skadush.framework.context.RequestContext
-import java.time.LocalDate
+import za.skadush.framework.http.Access
+import za.skadush.framework.http.SseEvent
+import za.skadush.framework.http.get
+import za.skadush.framework.http.post
+import za.skadush.framework.http.receiveBody
+import za.skadush.framework.http.requestContext
+import za.skadush.framework.http.sse
+import za.skadush.framework.models.PageResponse
+import kotlin.reflect.typeOf
 
 // The branch comes from the booking row, never from the request.
-private suspend fun ApplicationCall.staffContext(
+private suspend fun RoutingContext.changeContext(
     access: StaffAccessService,
+    policies: BranchPolicies,
     bookingId: BookingId,
     op: BookingOperation,
 ): RequestContext {
-    staffFor(access, access.branchOfBooking(bookingId), op)
-    return requestContext(STAFF)
+    val ctx = requestContext()
+    policies.change.check(ctx, access.branchOfBooking(bookingId), op)
+    return ctx
 }
 
 /** Staff routes for bookings and the live calendar. */
 fun Route.staffBookingRoutes(
     access: StaffAccessService,
+    policies: BranchPolicies,
     calendar: CalendarService,
     events: BranchEventsService,
     changes: BookingChangeService,
 ) {
-    post("/staff/bookings/{id}/cancel") {
-        val id = BookingId(call.uuid("id"))
-        val ctx = call.staffContext(access, id, Operations.StaffBookingCancel)
-        val body = call.receive<VersionBody>()
-        call.respond(changes.cancel(ctx, id, body.version))
-    }
-    post("/staff/bookings/{id}/status") {
-        val id = BookingId(call.uuid("id"))
-        val ctx = call.staffContext(access, id, Operations.StaffBookingStatus)
-        val body = call.receive<StatusBody>()
-        call.respond(changes.finish(ctx, id, body.version, body.status))
-    }
-    get("/staff/branches/{id}/calendar") {
-        val branchId = BranchId(call.uuid("id"))
-        call.staffFor(access, branchId, Operations.StaffCalendarRead)
-        val requested = call.parameters["day"]?.let { LocalDate.parse(it) }
-        call.respond(calendar.day(branchId, requested))
-    }
-    get("/staff/branches/{id}/events") {
-        val branchId = BranchId(call.uuid("id"))
-        call.staffFor(access, branchId, Operations.StaffEventsStream)
-        val stream = events.events(branchId)
-        call.response.cacheControl(CacheControl.NoCache(null))
-        call.respondTextWriter(ContentType.Text.EventStream) {
-            write(": open\n\n")
-            flush()
-            stream.collect {
-                write("data: $it\n\n")
-                flush()
-            }
+    post<StaffCancelResource>(Access.Policy(policies.change), "staff-booking:cancel") { r ->
+        val id = BookingId(r.booking)
+        val ctx = changeContext(access, policies, id, Operations.StaffBookingCancel)
+        call.respond(changes.cancel(ctx, id, receiveBody<VersionBody>().version).toResponse())
+    }.documented<StaffCancelResource>("cancelStaffBooking", typeOf<BookingResponse>(), typeOf<VersionBody>())
+    post<StaffStatusResource>(Access.Policy(policies.change), "staff-booking:status") { r ->
+        val id = BookingId(r.booking)
+        val ctx = changeContext(access, policies, id, Operations.StaffBookingStatus)
+        val body = receiveBody<StatusBody>()
+        call.respond(changes.finish(ctx, id, body.version, body.status).toResponse())
+    }.documented<StaffStatusResource>("setStaffBookingStatus", typeOf<BookingResponse>(), typeOf<StatusBody>())
+    get<CalendarResource>(Access.Policy(policies.view), "staff-calendar:read") { r ->
+        val branchId = BranchId(r.branch)
+        policies.view.check(requestContext(), branchId, Operations.StaffCalendarRead)
+        call.respond(calendar.day(branchId, r.day).paged(r.page, r.size) { it.toResponse() })
+    }.documented<CalendarResource>("getCalendar", typeOf<PageResponse<BookingResponse>>())
+    sse<EventsResource>(Access.Policy(policies.view), "staff-events:stream") { r ->
+        val branchId = BranchId(r.branch)
+        policies.view.check(requestContext(), branchId, Operations.StaffEventsStream)
+        // the stream opens with a named event so the response headers go out before the first change
+        flow {
+            emit(SseEvent(event = "open"))
+            emitAll(events.events(branchId).map { SseEvent(data = it) })
         }
-    }
+    }.documented<EventsResource>("streamBranchEvents", eventStream = true)
 }

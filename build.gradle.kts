@@ -2,6 +2,7 @@ plugins {
     kotlin("jvm") version "2.4.21"
     kotlin("plugin.serialization") version "2.4.21"
     id("dev.detekt") version "2.0.0-alpha.6"
+    id("za.skadush.codegen") version "0.4.6"
     application
 }
 
@@ -12,6 +13,9 @@ dependencies {
     implementation("io.ktor:ktor-server-netty:$ktor")
     implementation("io.ktor:ktor-server-auth-jwt:$ktor")
     implementation("io.ktor:ktor-server-content-negotiation:$ktor")
+    implementation("io.ktor:ktor-server-resources:$ktor")
+    implementation("io.ktor:ktor-server-routing-openapi:$ktor")
+    implementation("io.ktor:ktor-openapi-schema:$ktor")
     implementation("io.ktor:ktor-server-status-pages:$ktor")
     implementation("io.ktor:ktor-serialization-kotlinx-json:$ktor")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
@@ -31,6 +35,15 @@ dependencies {
 }
 
 application { mainClass.set("booking.MainKt") }
+
+// Response classes are generated from the :api-model classes: the specs in src/codegenSpec/kotlin run against them,
+// and the generated sources land in build/generated/codegen, which the plugin adds to main.
+codegen {
+    spec = "booking.specs.Specs"
+    defaultPackage = "booking.generated"
+    specJsonDir = layout.buildDirectory.dir("codegen/specs")
+    specBaselineDir = layout.projectDirectory.dir("spec-baseline")
+}
 
 detekt { source.setFrom("src/main/kotlin") }
 

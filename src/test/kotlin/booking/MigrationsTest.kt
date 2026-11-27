@@ -2,6 +2,7 @@ package booking
 
 import booking.platform.infrastructure.persistence.migrate
 import org.junit.jupiter.api.TestInstance
+import java.io.File
 import java.sql.SQLException
 import java.time.Instant
 import java.util.UUID
@@ -23,13 +24,19 @@ class MigrationsTest {
     private val eleven = f.at(TUESDAY, 11)
     private val twelve = f.at(TUESDAY, 12)
 
+    // One row per migration file shipped in src/main/resources/db/migration.
+    private fun migrationFiles(): Int {
+        val dir = checkNotNull(javaClass.classLoader.getResource("db/migration")) { "no db/migration on the classpath" }
+        return File(dir.toURI()).list().orEmpty().count { it.endsWith(".sql") }
+    }
+
     private fun sqlState(block: () -> Unit) = assertFailsWith<SQLException> { block() }.sqlState
 
     @Test
     fun `seed and rerun are applied once`() {
         assertEquals(50, db.count("SELECT count(*) FROM branch WHERE name LIKE 'Branch %'"))
         db.migrate()
-        assertEquals(4, db.count("SELECT count(*) FROM schema_migration"))
+        assertEquals(migrationFiles(), db.count("SELECT count(*) FROM schema_migration"))
     }
 
     @Test

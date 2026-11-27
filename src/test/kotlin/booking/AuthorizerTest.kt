@@ -4,6 +4,8 @@ import booking.modules.booking.domain.AuthorizerBoot
 import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.outbound.persistence.applyOnce
 import booking.modules.booking.outbound.persistence.inTx
+import io.ktor.http.HttpStatusCode
+import za.skadush.framework.models.ModulithException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,8 +28,9 @@ class AuthorizerTest {
     fun `a declared operation without a catalogue row refuses boot`() {
         AuthorizerBoot(db).boot()
         db.exec("DELETE FROM authz_operation WHERE id = ?", Operations.StaffCalendarRead.id)
-        val failure = assertFailsWith<IllegalStateException> { AuthorizerBoot(db).boot() }
-        assertTrue(Operations.StaffCalendarRead.id in failure.message.orEmpty())
+        val failure = assertFailsWith<ModulithException> { AuthorizerBoot(db).boot() }
+        assertEquals(HttpStatusCode.InternalServerError, failure.statusCode)
+        assertTrue(Operations.StaffCalendarRead.id in failure.metadata.getValue("operations"))
     }
 
     @Test

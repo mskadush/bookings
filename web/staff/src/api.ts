@@ -5,12 +5,17 @@ export type Booking = {
   id: string; advisorId: string; typeId: string; start: string; end: string; status: string; version: number
 }
 
+type Page<T> = { items: T[]; page: number; size: number; total: number }
+
+// the server pages every list; ask for the most it allows so a screen is not cut short
+const ALL = 'size=200'
+
 const headers = () => ({ Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' })
 
 export async function calendar(branch: string): Promise<Booking[]> {
-  const r = await fetch(`${API}/staff/branches/${branch}/calendar`, { headers: headers() })
+  const r = await fetch(`${API}/staff/branches/${branch}/calendar?${ALL}`, { headers: headers() })
   if (!r.ok) throw new Error(`calendar: ${r.status}`)
-  return r.json()
+  return ((await r.json()) as Page<Booking>).items
 }
 
 /** POST with the version the staff member read; 409 means someone changed it first. Returns true on success. */
@@ -27,9 +32,9 @@ export type Assignment = { branchId: string; role: string }
 
 /** The caller's staff assignments valid today, ordered by branch. */
 export async function me(): Promise<Assignment[]> {
-  const r = await fetch(`${API}/staff/me`, { headers: headers() })
+  const r = await fetch(`${API}/staff/me?${ALL}`, { headers: headers() })
   if (!r.ok) throw new Error(`me: ${r.status}`)
-  return r.json()
+  return ((await r.json()) as Page<Assignment>).items
 }
 
 /** Manager schedule reads and writes. The ids of items to remove come from the list routes. */
@@ -37,20 +42,20 @@ export type Closure = { id: string; from: string; to: string; reason: string }
 export type Advisor = { id: string; name: string; active: boolean; skills: string[] }
 export type Shift = { id: string; kind: 'SHIFT' | 'LEAVE'; from: string; to: string }
 
-async function read<T>(path: string, win: { from: string; to: string }): Promise<T> {
-  const q = new URLSearchParams(win)
+async function read<T>(path: string, win: { from: string; to: string }): Promise<T[]> {
+  const q = new URLSearchParams({ ...win, size: '200' })
   const r = await fetch(`${API}/staff/branches/${path}?${q}`, { headers: headers() })
   if (!r.ok) throw new Error(`${path}: ${r.status}`)
-  return r.json()
+  return ((await r.json()) as Page<T>).items
 }
-export const closures = (branch: string, win: { from: string; to: string }) => read<Closure[]>(`${branch}/closures`, win)
+export const closures = (branch: string, win: { from: string; to: string }) => read<Closure>(`${branch}/closures`, win)
 export const advisors = async (branch: string): Promise<Advisor[]> => {
-  const r = await fetch(`${API}/staff/branches/${branch}/advisors`, { headers: headers() })
+  const r = await fetch(`${API}/staff/branches/${branch}/advisors?${ALL}`, { headers: headers() })
   if (!r.ok) throw new Error(`advisors: ${r.status}`)
-  return r.json()
+  return ((await r.json()) as Page<Advisor>).items
 }
 export const shifts = (branch: string, advisor: string, win: { from: string; to: string }) =>
-  read<Shift[]>(`${branch}/advisors/${advisor}/shifts`, win)
+  read<Shift>(`${branch}/advisors/${advisor}/shifts`, win)
 
 async function send(method: string, path: string, body?: unknown): Promise<{ id: string } | null> {
   const r = await fetch(`${API}/staff/branches/${path}`, {

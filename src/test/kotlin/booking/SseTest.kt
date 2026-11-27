@@ -45,7 +45,7 @@ class SseTest {
     }
 
     private fun confirm(n: Int, hour: Int) =
-        db.confirm(CLOCK, caller(n), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, hour).toString()))
+        db.confirm(CLOCK, caller(n), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, hour)))
 
     @Test
     fun `an event arrives only after commit and none on rollback`() = runBlocking<Unit> {
@@ -139,9 +139,9 @@ class SseTest {
             }
             // Pings prove the server's LISTEN connection is up before the real change is made.
             await("PING") { db.count("SELECT 1 FROM pg_notify(?, ?)", "branch_${g.branchId}", """{"event":"PING"}""") }
-            val view = db.confirm(CLOCK, caller(5), ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10).toString()))
+            val view = db.confirm(CLOCK, caller(5), ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10)))
             await("\"bookingId\":\"${view.id}\"")
-            assertTrue(lines.first { "bookingId" in it }.startsWith("data: "))
+            assertTrue(lines.first { "bookingId" in it }.startsWith("data:"))
             response.body().close()
         } finally {
             server.stop(0, 0)

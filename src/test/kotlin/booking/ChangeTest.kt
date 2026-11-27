@@ -14,7 +14,7 @@ class ChangeTest {
     private val db = TestDb.create()
 
     private fun book(f: Fixture, who: TestCaller, hour: Int, minute: Int = 0) =
-        db.confirm(CLOCK, who, ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, hour, minute).toString()))
+        db.confirm(CLOCK, who, ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, hour, minute)))
 
     private fun refused(status: HttpStatusCode, code: String, block: () -> Unit) {
         val e = assertFailsWith<ModulithException> { block() }

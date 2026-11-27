@@ -1,17 +1,28 @@
 # Auth
 
-Two independent JWT providers are installed in `Auth.kt:27`: `customer` guards the picker and booking routes, `staff` guards
-`/staff/**` (`App.kt:49`). A token from one issuer fails the other provider's signature and issuer check, so a customer
-token cannot call a staff route.
+Two JWT providers are installed in `Jwt.kt` (`installAuth`): `customer` and `staff`. Routes sit in `signedIn { }`, an
+`authenticate("customer", "staff", strategy = Optional)` block with a route plugin that turns the verified principal into
+the library's `Caller` (subject, roles, kind). A missing or invalid token passes through as no caller and the edge
+answers a bare 401. The decision after that is the policy of each route, never the provider.
+
+| Policy | Passes when | Denial |
+|---|---|---|
+| `CustomerSignedIn` | caller kind is customer | 403 `forbidden_customer_only` |
+| `StaffSignedIn` | kind staff and `roles` has `staff` or `manager` | 403 `no_staff_role` |
+| `CanViewBranch`, `CanChangeBooking`, `CanManageSchedule` | `StaffSignedIn`, then `staff_assignment` gives the permission on the branch | 403 `forbidden_<permission>` |
+
+A customer token on a staff route, or a staff token on a customer route, is 403 (a token of the wrong kind verifies, so
+it is refused by the policy). The three branch policies are deferred: the gate runs before the handler, the handler runs
+the branch check through `BranchPolicy.check`, which calls `StaffAccessService.staffFor`.
 
 | | Customer | Staff |
 |---|---|---|
 | Provider name | `customer` | `staff` |
 | Issuer (env) | `CUSTOMER_ISSUER` = `http://idp.localhost:8000/customer` | `STAFF_ISSUER` = `http://idp.localhost:8000/staff` |
 | JWKS (env) | `CUSTOMER_JWKS_URL` = `http://mock-idp:8080/customer/jwks` | `STAFF_JWKS_URL` = `http://mock-idp:8080/staff/jwks` |
-| Audience | Verified against `TOKEN_AUDIENCE` (default `booking`, `Auth.kt:22`); a token for another audience gets 401. Mock IdP sets `aud: ["booking"]` | Same |
+| Audience | Verified against `TOKEN_AUDIENCE` (default `booking`, `Jwt.kt`); a token for another audience gets 401. Mock IdP sets `aud: ["booking"]` | Same |
 | Claims used | `sub` (becomes `customer.external_subject`), `email` | `sub`, `roles` (list; needs `staff` or `manager`) |
-| Missing claim | 401 `bad_token` | 401 `bad_token`; no role: 403 `no_staff_role` |
+| Missing claim | no `sub`: bare 401; no `email` on confirm: 401 `bad_token` | no `sub`: bare 401; no role: 403 `no_staff_role` |
 
 Issuer and JWKS hosts differ on purpose: browsers reach the IdP as `idp.localhost:8000`, so tokens carry that issuer, while
 the API fetches keys over the compose network (`compose.yaml:133`, `.env`). JWKS are fetched by the `auth0` `JwkProvider`

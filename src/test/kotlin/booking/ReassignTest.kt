@@ -31,7 +31,7 @@ class ReassignTest {
         reassigner.reconcile(staff(), this, advisor, within)
 
     private fun book(f: Fixture, hour: Int, n: Int = 0) =
-        db.confirm(CLOCK, caller(n), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, hour).toString()))
+        db.confirm(CLOCK, caller(n), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, hour)))
 
     private fun outbox(id: BookingId, event: String) =
         db.count("SELECT count(*) FROM outbox WHERE booking_id = ? AND event = ?", id, event)

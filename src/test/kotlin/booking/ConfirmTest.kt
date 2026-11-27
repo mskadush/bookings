@@ -39,7 +39,7 @@ class ConfirmTest {
     }
 
     private fun Db.book(f: Fixture, who: TestCaller, start: Instant, typeId: AppointmentTypeId = f.typeId) =
-        confirm(CLOCK, who, ConfirmRequest(f.branchId, typeId, start.toString()))
+        confirm(CLOCK, who, ConfirmRequest(f.branchId, typeId, start))
 
     private fun refused(status: HttpStatusCode, code: String, block: () -> Unit): ModulithException {
         val e = assertFailsWith<ModulithException> { block() }

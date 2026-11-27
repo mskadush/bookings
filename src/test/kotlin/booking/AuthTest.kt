@@ -87,7 +87,7 @@ class AuthTest {
     private val f = Fixture(db)
     private val elsewhere = Fixture(db)
     private val booking =
-        db.confirm(CLOCK, caller(), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, 10).toString()))
+        db.confirm(CLOCK, caller(), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, 10)))
 
     @AfterAll
     fun stop() = jwksServer.stop(0)
@@ -124,12 +124,12 @@ class AuthTest {
         }
 
     @Test
-    fun `no token is 401, a customer token on a staff route is 401`() = app {
+    fun `no token is 401, a token of the wrong kind is 403`() = app {
         assertEquals(HttpStatusCode.Unauthorized, cancel(null).status)
-        assertEquals(HttpStatusCode.Unauthorized, cancel(customerIdp.token("someone")).status)
+        assertEquals(HttpStatusCode.Forbidden, cancel(customerIdp.token("someone")).status)
         assertEquals(HttpStatusCode.Unauthorized, cancel(staffIdp.token("late", expiresInMillis = -HOUR_MILLIS)).status)
         val asStaff = client.get("/types") { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("s")}") }
-        assertEquals(HttpStatusCode.Unauthorized, asStaff.status)
+        assertEquals(HttpStatusCode.Forbidden, asStaff.status)
     }
 
     @Test
@@ -220,7 +220,7 @@ class AuthTest {
         assertEquals(HttpStatusCode.Unauthorized, client.get("/staff/me").status)
         val res = client.get("/staff/me") { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("me-user")}") }
         assertEquals(HttpStatusCode.OK, res.status)
-        val got = Json.parseToJsonElement(res.bodyAsText()).jsonArray.map {
+        val got = Json.parseToJsonElement(res.bodyAsText()).jsonObject["items"]!!.jsonArray.map {
             val branch = it.jsonObject["branchId"]!!.jsonPrimitive.content.let { id -> BranchId(UUID.fromString(id)) }
             branch to it.jsonObject["role"]!!.jsonPrimitive.content
         }

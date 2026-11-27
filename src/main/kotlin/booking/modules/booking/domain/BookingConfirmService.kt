@@ -39,7 +39,7 @@ class BookingConfirmService(
         lock.run(req.branchId, LockMode.SHARED) { place(ctx, email, req) }
 
     private fun BranchTx.place(ctx: RequestContext, email: String, req: ConfirmRequest): Booking {
-        val start = Instant.parse(req.start)
+        val start = req.start
         val type = appointmentType(req.typeId)
         val customerId = lockCustomer(ctx.userId, email)
         val branch = branchInfo(branchId)

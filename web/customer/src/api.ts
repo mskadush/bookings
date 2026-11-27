@@ -15,8 +15,13 @@ async function get<T>(path: string): Promise<T> {
   return r.json()
 }
 
-export const types = () => get<Type[]>('/types')
-export const branches = (skill: string) => get<Branch[]>(`/branches?skill=${skill}`)
+type Page<T> = { items: T[]; page: number; size: number; total: number }
+
+// the server pages every list; ask for the most it allows so the pickers are not cut short
+const ALL = 'size=200'
+
+export const types = () => get<Page<Type>>(`/types?${ALL}`).then((p) => p.items)
+export const branches = (skill: string) => get<Page<Branch>>(`/branches?skill=${skill}&${ALL}`).then((p) => p.items)
 export const free = (branch: string, type: string, day: string) =>
   get<Free>(`/branches/${branch}/free?type=${type}&day=${day}`)
 

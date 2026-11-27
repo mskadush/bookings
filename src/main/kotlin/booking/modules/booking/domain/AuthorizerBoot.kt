@@ -9,6 +9,8 @@ import booking.modules.booking.outbound.persistence.definePermission
 import booking.modules.booking.outbound.persistence.grant
 import booking.modules.booking.outbound.persistence.inTx
 import booking.platform.infrastructure.persistence.Db
+import io.ktor.http.HttpStatusCode
+import za.skadush.framework.models.ModulithException
 
 /** A seed block: its id is recorded once it has run, so its content is never edited afterwards. */
 class SeedBlock(val id: String, val run: ReadTx.() -> Unit)
@@ -38,6 +40,14 @@ private val SEED_BLOCKS = listOf(
     },
 )
 
+private fun uncatalogued(missing: List<String>) = ModulithException(
+    displayMessage = "Server configuration error.",
+    message = "operations without a catalogue row: $missing",
+    statusCode = HttpStatusCode.InternalServerError,
+    errorCode = "operations_not_catalogued",
+    metadata = mapOf("operations" to missing.joinToString(",")),
+)
+
 /** Seeds the authorizer catalogue once, then refuses to boot if a declared operation has no catalogue row. */
 class AuthorizerBoot(private val db: Db) {
     /** Runs every seed block not yet in the ledger, then checks the catalogue covers [Operations.all]. */
@@ -45,7 +55,7 @@ class AuthorizerBoot(private val db: Db) {
         db.inTx {
             for (block in SEED_BLOCKS) applyOnce(block.id, block.run)
             val missing = Operations.all.map { it.id } - catalogueOperationIds()
-            check(missing.isEmpty()) { "operations without a catalogue row: $missing" }
+            if (missing.isNotEmpty()) throw uncatalogued(missing)
         }
     }
 }
