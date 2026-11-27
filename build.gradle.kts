@@ -23,7 +23,7 @@ dependencies {
     implementation("io.opentelemetry:opentelemetry-api:1.45.0")
     implementation("org.jetbrains.exposed:exposed-core:1.6.1")
     implementation("org.jetbrains.exposed:exposed-jdbc:1.6.1")
-    runtimeOnly("org.slf4j:slf4j-simple:2.0.17")
+    runtimeOnly("org.slf4j:slf4j-jdk14:2.0.17")
 
     testImplementation(kotlin("test"))
     testImplementation("io.ktor:ktor-server-test-host:$ktor")
