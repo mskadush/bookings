@@ -5,7 +5,7 @@ export type Type = { id: string; name: string; durationMinutes: number; skillId:
 export type Branch = { id: string; name: string }
 export type Free = { timeZone: string; starts: string[] }
 export type Booking = { id: string; branchId: string; start: string; end: string; status: string; version: number }
-export type Confirmed = { booking: Booking } | { error: string; nearby: string[] }
+export type Confirmed = { booking: Booking } | { code: string; nearby: string[] }
 
 const headers = () => ({ Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' })
 
@@ -33,7 +33,7 @@ export async function confirm(branchId: string, typeId: string, start: string): 
   if (r.status === 201) return { booking: await r.json() }
   if (r.status === 409) {
     const b = await r.json()
-    return { error: b.error, nearby: b.nearby ?? [] }
+    return { code: b.code, nearby: b.nearby ?? [] }
   }
   throw new Error(`confirm: ${r.status}`)
 }

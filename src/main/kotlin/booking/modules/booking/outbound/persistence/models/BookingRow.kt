@@ -10,7 +10,13 @@ import java.time.LocalDate
 import java.util.UUID
 
 /** A booking row read under its lock. */
-internal class BookingRow(val view: Booking, val slot: Span, val day: LocalDate, val skillId: UUID, val subject: String) {
+internal class BookingRow(
+    val view: Booking,
+    val slot: Span,
+    val day: LocalDate,
+    val skillId: UUID,
+    val subject: String,
+) {
     /** Matches this row only while its version is still the one read. */
     fun versionIs(): Op<Boolean> = (Bookings.id eq view.id) and (Bookings.version eq view.version)
 

@@ -1,6 +1,13 @@
 package booking
 
-import booking.modules.booking.domain.models.Caller
+import booking.modules.booking.domain.confirm
+import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.platform.infrastructure.auth.CUSTOMER
+import booking.platform.infrastructure.auth.ORG_ID
+import booking.platform.infrastructure.auth.STAFF
+import za.skadush.framework.context.OriginAdapter
+import za.skadush.framework.context.Principal
+import za.skadush.framework.context.RequestContext
 import booking.modules.booking.outbound.persistence.booking
 import booking.modules.booking.outbound.persistence.type
 import booking.platform.infrastructure.config.DbConfig
@@ -147,7 +154,30 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
     )
 }
 
-fun caller(n: Int = 0) = Caller("sub-$n-${UUID.randomUUID()}", "c$n@example.com")
+/** A customer for the service entry points: the subject and email of the token, and the context built from it. */
+class TestCaller(val subject: String, val email: String) {
+    val ctx = RequestContext(
+        userId = subject,
+        orgId = ORG_ID,
+        requestId = UUID.randomUUID().toString(),
+        originAdapter = OriginAdapter.REST,
+        caller = Principal(subject, CUSTOMER),
+    )
+}
+
+fun caller(n: Int = 0) = TestCaller("sub-$n-${UUID.randomUUID()}", "c$n@example.com")
+
+/** A staff member's context, as the routes build it once the branch checks passed. */
+fun staff(subject: String = "s") = RequestContext(
+    userId = subject,
+    orgId = ORG_ID,
+    requestId = UUID.randomUUID().toString(),
+    originAdapter = OriginAdapter.REST,
+    roles = setOf("staff"),
+    caller = Principal(subject, STAFF),
+)
+
+fun Db.confirm(clock: Clock, who: TestCaller, req: ConfirmRequest) = confirm(clock, who.ctx, who.email, req)
 
 /** Closes the connection pools of a test class when it ends, so the suite stays under max_connections. */
 class ClosePools : org.junit.jupiter.api.extension.AfterAllCallback {

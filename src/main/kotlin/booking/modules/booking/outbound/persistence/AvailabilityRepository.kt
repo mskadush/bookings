@@ -17,10 +17,10 @@ import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.models.Branches
 import booking.modules.booking.outbound.persistence.models.Closures
 import booking.modules.booking.outbound.persistence.models.OpeningHours
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.ktor.conflict
+import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.ktor.day
 import booking.platform.infrastructure.persistence.columns.overlaps
-import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -60,12 +60,12 @@ fun branchInfo(branchId: UUID): BranchInfo =
         ?.let {
             val lead = Duration.ofMinutes(it[Banks.minLeadMinutes].toLong())
             BranchInfo(ZoneId.of(it[Branches.timeZone]), Rules(it[Banks.bookingWindowDays], lead))
-        } ?: throw ApiError.notFound("branch")
+        } ?: throw notFound("branch")
 
 /** The appointment type, or 422. Runs inside a transaction. */
 fun appointmentType(id: UUID): AppointmentType =
     AppointmentTypes.selectAll().where { AppointmentTypes.id eq id }.firstOrNull()?.type()
-        ?: throw ApiError(HttpStatusCode.UnprocessableEntity, "unknown_type")
+        ?: throw conflict("unknown_type")
 
 /** Reads the inputs of one branch, skill and local day. Runs inside a transaction. */
 fun loadDay(branchId: UUID, skillId: UUID, branch: BranchInfo, day: LocalDate): DayData {

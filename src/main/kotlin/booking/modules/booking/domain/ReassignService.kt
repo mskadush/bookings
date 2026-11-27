@@ -1,6 +1,6 @@
 package booking.modules.booking.domain
 
-import booking.modules.booking.domain.models.Actor
+import booking.platform.infrastructure.auth.SYSTEM_WHO
 import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.models.Target
@@ -63,7 +63,7 @@ private fun DayData.isOpenFor(slot: Span) = openSpan()?.contains(slot) == true
 
 private fun BranchTx.displace(row: BookingRow, day: DayData, now: Instant) {
     val open = day.ignoringBookings()
-    val who = Actor.SYSTEM.label
+    val who = SYSTEM_WHO
     val isOpen = day.isOpenFor(row.slot)
     val sameTime = if (isOpen) {
         moveTo(row, Target(row.slot, row.day), open.freeAdvisors(row.slot), "ADVISOR_CHANGED", who)
@@ -79,6 +79,6 @@ private fun BranchTx.moveToNearest(row: BookingRow, day: DayData, now: Instant):
     return day.freeStarts(length, now).nearest(row.slot.start, NEARBY_STARTS).any { start ->
         val slot = Span(start, start.plus(length))
         val advisors = day.ignoringBookings().freeAdvisors(slot)
-        moveTo(row, Target(slot, row.day), advisors, "RESCHEDULED", Actor.SYSTEM.label) != null
+        moveTo(row, Target(slot, row.day), advisors, "RESCHEDULED", SYSTEM_WHO) != null
     }
 }

@@ -1,13 +1,12 @@
 package booking.modules.booking.domain
 
-import booking.platform.infrastructure.ktor.ApiError
-import io.ktor.http.HttpStatusCode
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import booking.platform.infrastructure.ktor.jsonStrings
+import za.skadush.framework.models.ModulithException
 import java.time.Instant
+import booking.platform.infrastructure.ktor.conflict as conflictError
 
-internal fun conflict(code: String, times: List<Instant> = emptyList(), cause: Throwable? = null): ApiError {
-    val nearby = if (times.isEmpty()) emptyMap() else mapOf("nearby" to JsonArray(times.map { JsonPrimitive("$it") }))
-    return ApiError(HttpStatusCode.Conflict, code, JsonObject(nearby), cause)
+/** A 409 [code], carrying the [times] still free as the public `nearby` list. */
+internal fun conflict(code: String, times: List<Instant> = emptyList(), cause: Throwable? = null): ModulithException {
+    val body = if (times.isEmpty()) emptyMap() else mapOf("nearby" to jsonStrings(times.map { "$it" }))
+    return conflictError(code, body, cause)
 }

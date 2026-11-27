@@ -5,7 +5,7 @@ import booking.modules.booking.outbound.persistence.models.AppointmentTypes
 import booking.modules.booking.outbound.persistence.models.BookingRow
 import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.models.Customers
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.persistence.Db
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -36,4 +36,4 @@ internal fun ResultRow.row() = BookingRow(
 /** The branch of a booking. It never changes, so it is read before the branch lock is taken. */
 fun Db.branchOf(bookingId: UUID): UUID = tx {
     Bookings.select(Bookings.branchId).where { Bookings.id eq bookingId }.firstOrNull()?.get(Bookings.branchId)
-} ?: throw ApiError.notFound("booking")
+} ?: throw notFound("booking")

@@ -103,7 +103,7 @@ class RoutesTest {
         val second = post(other)
         assertEquals(HttpStatusCode.Conflict, second.status)
         val json = Json.parseToJsonElement(second.bodyAsText()).jsonObject
-        assertEquals("slot_taken", json["error"]!!.jsonPrimitive.content)
+        assertEquals("slot_taken", json["code"]!!.jsonPrimitive.content)
         assertTrue((json["nearby"] as JsonArray).isNotEmpty())
     }
 
@@ -167,21 +167,21 @@ class RoutesTest {
     }
 
     @Test
-    fun `malformed JSON is 400 bad_request`() = app {
+    fun `malformed JSON is 400 invalid_request`() = app {
         val res = client.post("/bookings") {
             header(HttpHeaders.Authorization, "Bearer $customer")
             contentType(ContentType.Application.Json)
             setBody("{not json")
         }
         assertEquals(HttpStatusCode.BadRequest, res.status)
-        assertEquals("bad_request", Json.parseToJsonElement(res.bodyAsText()).jsonObject["error"]!!.jsonPrimitive.content)
+        assertEquals("invalid_request", Json.parseToJsonElement(res.bodyAsText()).jsonObject["code"]!!.jsonPrimitive.content)
     }
 
     @Test
-    fun `an unknown skill id is 400, not a server error`() = app {
+    fun `an unknown skill id is 409, not a server error`() = app {
         val res = putJson("/staff/branches/${f.branchId}/advisors/${f.advisorId}/skills/${UUID.randomUUID()}", "{}")
-        assertEquals(HttpStatusCode.BadRequest, res.status)
-        assertEquals("unknown_reference", Json.parseToJsonElement(res.bodyAsText()).jsonObject["error"]!!.jsonPrimitive.content)
+        assertEquals(HttpStatusCode.Conflict, res.status)
+        assertEquals("unknown_reference", Json.parseToJsonElement(res.bodyAsText()).jsonObject["code"]!!.jsonPrimitive.content)
     }
 
     @Test

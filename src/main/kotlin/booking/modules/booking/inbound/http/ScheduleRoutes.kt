@@ -28,7 +28,7 @@ import booking.modules.booking.outbound.persistence.removeClosure
 import booking.modules.booking.outbound.persistence.removeShift
 import booking.modules.booking.outbound.persistence.revokeSkill
 import booking.modules.booking.outbound.persistence.setActive
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.ktor.int
 import booking.platform.infrastructure.ktor.uuid
 import booking.platform.infrastructure.persistence.Db
@@ -133,7 +133,7 @@ private fun Route.scheduleReads(db: Db, clock: Clock) {
         call.respond(
             call.manage(db, clock) { branch ->
                 val here = (Advisors.id eq advisorId) and (Advisors.branchId eq branch)
-                if (Advisors.selectAll().where { here }.empty()) throw ApiError.notFound("advisor")
+                if (Advisors.selectAll().where { here }.empty()) throw notFound("advisor")
                 AdvisorShifts.selectAll()
                     .where { (AdvisorShifts.advisorId eq advisorId) and (AdvisorShifts.period overlaps window) }
                     .orderBy(AdvisorShifts.period to SortOrder.ASC, AdvisorShifts.id to SortOrder.ASC)

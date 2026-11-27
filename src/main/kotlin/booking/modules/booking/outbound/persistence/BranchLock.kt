@@ -1,7 +1,7 @@
 package booking.modules.booking.outbound.persistence
 
 import booking.modules.booking.outbound.persistence.models.Branches
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.persistence.Db
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,7 +35,7 @@ class BranchTx internal constructor(val branchId: UUID, private val mode: LockMo
 /** The only place that locks a branch row. Rolls back if [block] throws. */
 fun <T> Db.inBranchTx(branchId: UUID, mode: LockMode, block: BranchTx.() -> T): T = tx {
     val missing = Branches.select(Branches.id).where { Branches.id eq branchId }.forUpdate(mode.option).empty()
-    if (missing) throw ApiError.notFound("branch")
+    if (missing) throw notFound("branch")
     BranchTx(branchId, mode).block()
 }
 

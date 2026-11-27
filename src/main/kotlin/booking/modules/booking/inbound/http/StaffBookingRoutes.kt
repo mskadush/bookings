@@ -2,7 +2,6 @@ package booking.modules.booking.inbound.http
 
 import booking.modules.booking.domain.cancel
 import booking.modules.booking.domain.finish
-import booking.modules.booking.domain.models.Actor
 import booking.modules.booking.inbound.http.models.StatusBody
 import booking.modules.booking.inbound.http.models.VersionBody
 import booking.modules.booking.outbound.events.BranchNotificationSource
@@ -12,6 +11,8 @@ import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchOf
 import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.reading
+import booking.platform.infrastructure.auth.STAFF
+import booking.platform.infrastructure.auth.requestContext
 import booking.platform.infrastructure.ktor.uuid
 import booking.platform.infrastructure.persistence.Db
 import io.ktor.http.CacheControl
@@ -28,27 +29,30 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import za.skadush.framework.context.RequestContext
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 
 // The branch comes from the booking row, never from the request.
-private suspend fun ApplicationCall.staffActor(db: Db, clock: Clock, bookingId: UUID): Actor =
-    Actor("staff:${staffFor(db, clock, blocking { db.branchOf(bookingId) }).subject}")
+private suspend fun ApplicationCall.staffContext(db: Db, clock: Clock, bookingId: UUID): RequestContext {
+    staffFor(db, clock, blocking { db.branchOf(bookingId) })
+    return requestContext(STAFF)
+}
 
 /** Staff routes for bookings and the live calendar. */
 fun Route.staffBookingRoutes(db: Db, clock: Clock, events: BranchNotificationSource) {
     post("/staff/bookings/{id}/cancel") {
         val id = call.uuid("id")
-        val actor = call.staffActor(db, clock, id)
+        val ctx = call.staffContext(db, clock, id)
         val body = call.receive<VersionBody>()
-        call.respond(blocking { db.cancel(id, body.version, actor) })
+        call.respond(blocking { db.cancel(ctx, id, body.version) })
     }
     post("/staff/bookings/{id}/status") {
         val id = call.uuid("id")
-        val actor = call.staffActor(db, clock, id)
+        val ctx = call.staffContext(db, clock, id)
         val body = call.receive<StatusBody>()
-        call.respond(blocking { db.finish(clock, id, body.version, body.status, actor) })
+        call.respond(blocking { db.finish(ctx, clock, id, body.version, body.status) })
     }
     get("/staff/branches/{id}/calendar") {
         val branchId = call.uuid("id")

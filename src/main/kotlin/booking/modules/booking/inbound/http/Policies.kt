@@ -4,7 +4,7 @@ import booking.models.Staff
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.models.StaffAssignments
 import booking.modules.booking.outbound.persistence.reading
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.ktor.refusal
 import booking.platform.infrastructure.persistence.Db
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -23,9 +23,9 @@ private val STAFF_ROLES = setOf("staff", "manager")
 
 internal fun ApplicationCall.staffSubject(): String {
     val payload = principal<JWTPrincipal>()?.payload
-    val subject: String = payload?.subject ?: throw ApiError(HttpStatusCode.Unauthorized, "bad_token")
+    val subject: String = payload?.subject ?: throw refusal(HttpStatusCode.Unauthorized, "bad_token")
     val claimed = payload.getClaim("roles").asList(String::class.java).orEmpty()
-    if (claimed.none { it in STAFF_ROLES }) throw ApiError(HttpStatusCode.Forbidden, "no_staff_role")
+    if (claimed.none { it in STAFF_ROLES }) throw refusal(HttpStatusCode.Forbidden, "no_staff_role")
     return subject
 }
 
@@ -45,7 +45,7 @@ suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: UUID, manag
             }
             .map { it[StaffAssignments.role] }
         if ("manager" in roles) "manager" else roles.firstOrNull()
-    } ?: throw ApiError(HttpStatusCode.Forbidden, "not_assigned")
-    if (manager && role != "manager") throw ApiError(HttpStatusCode.Forbidden, "manager_only")
+    } ?: throw refusal(HttpStatusCode.Forbidden, "not_assigned")
+    if (manager && role != "manager") throw refusal(HttpStatusCode.Forbidden, "manager_only")
     return Staff(subject, role)
 }

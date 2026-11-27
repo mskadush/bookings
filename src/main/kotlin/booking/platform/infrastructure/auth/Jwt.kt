@@ -1,7 +1,6 @@
 package booking.platform.infrastructure.auth
 
-import booking.modules.booking.domain.models.Caller
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.ktor.refusal
 import com.auth0.jwk.JwkProviderBuilder
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -12,7 +11,11 @@ import io.ktor.server.auth.jwt.JWTAuthenticationProvider
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.jwt.jwt
 import io.ktor.server.auth.principal
+import za.skadush.framework.context.OriginAdapter
+import za.skadush.framework.context.Principal
+import za.skadush.framework.context.RequestContext
 import java.net.URI
+import java.util.UUID
 
 /** How one token provider verifies tokens. Production uses [jwks]; tests use a fixed key. */
 typealias AuthSetup = JWTAuthenticationProvider.Config.() -> Unit
@@ -36,11 +39,23 @@ fun Application.installAuth(customer: AuthSetup, staff: AuthSetup) {
     }
 }
 
-/** The customer from the verified token. */
-fun ApplicationCall.caller(): Caller {
+/** The verified customer's email claim, needed only to create the customer row on first sight. */
+fun ApplicationCall.customerEmail(): String =
+    principal<JWTPrincipal>()?.payload?.getClaim("email")?.asString()
+        ?: throw refusal(HttpStatusCode.Unauthorized, "bad_token")
+
+/** The context of this call: the verified subject as [kind], and for staff the roles claimed in the token. */
+fun ApplicationCall.requestContext(kind: String): RequestContext {
     val payload = principal<JWTPrincipal>()?.payload
-    val subject: String? = payload?.subject
-    val email: String? = payload?.getClaim("email")?.asString()
-    if (subject == null || email == null) throw ApiError(HttpStatusCode.Unauthorized, "bad_token")
-    return Caller(subject, email)
+    val subject = payload?.subject ?: throw refusal(HttpStatusCode.Unauthorized, "bad_token")
+    val claimed = payload.getClaim("roles").asList(String::class.java).orEmpty().toSet()
+    val roles = if (kind == STAFF) claimed else emptySet()
+    return RequestContext(
+        userId = subject,
+        orgId = ORG_ID,
+        requestId = UUID.randomUUID().toString(),
+        originAdapter = OriginAdapter.REST,
+        roles = roles,
+        caller = Principal(subject, kind),
+    )
 }

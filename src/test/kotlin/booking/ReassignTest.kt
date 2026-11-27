@@ -2,7 +2,6 @@ package booking
 
 import booking.modules.booking.domain.cancel
 import booking.modules.booking.domain.confirm
-import booking.modules.booking.domain.models.Actor
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.reconcile
@@ -12,8 +11,7 @@ import booking.modules.booking.outbound.persistence.addClosure
 import booking.modules.booking.outbound.persistence.addShift
 import booking.modules.booking.outbound.persistence.inBranchTx
 import booking.modules.booking.outbound.persistence.setActive
-import booking.platform.infrastructure.auth.caller
-import booking.platform.infrastructure.ktor.ApiError
+import za.skadush.framework.models.ModulithException
 import booking.platform.infrastructure.persistence.columns.tstzrange
 import io.ktor.http.HttpStatusCode
 import java.time.Instant
@@ -84,8 +82,8 @@ class ReassignTest {
         leave(f, f.advisorId, 9, 12)
         assertEquals("CANCELLED", status(view.id)[0])
         assertEquals(1, outbox(view.id, "CANCELLED"))
-        val e = assertFailsWith<ApiError> { db.cancel(view.id, view.version, Actor("staff:s")) }
-        assertEquals("stale_version", e.code)
+        val e = assertFailsWith<ModulithException> { db.cancel(staff(), view.id, view.version) }
+        assertEquals("stale_version", e.errorCode)
     }
 
     @Test
@@ -138,6 +136,6 @@ class ReassignTest {
             reconcile(NOW, f.advisorId)
         }
         assertEquals(second, status(view.id)[1])
-        assertEquals(HttpStatusCode.Conflict, assertFailsWith<ApiError> { db.cancel(view.id, 1, Actor("s")) }.status)
+        assertEquals(HttpStatusCode.Conflict, assertFailsWith<ModulithException> { db.cancel(staff(), view.id, 1) }.statusCode)
     }
 }

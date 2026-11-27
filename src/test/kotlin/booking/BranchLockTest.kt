@@ -14,7 +14,7 @@ import booking.modules.booking.outbound.persistence.removeClosure
 import booking.modules.booking.outbound.persistence.removeShift
 import booking.modules.booking.outbound.persistence.revokeSkill
 import booking.modules.booking.outbound.persistence.setActive
-import booking.platform.infrastructure.ktor.ApiError
+import za.skadush.framework.models.ModulithException
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.TestInstance
 import java.time.DayOfWeek
@@ -137,6 +137,6 @@ class BranchLockTest {
 
     @Test
     fun `an unknown branch is not found`() {
-        assertFailsWith<ApiError> { db.inBranchTx(UUID.randomUUID(), LockMode.SHARED) { } }
+        assertFailsWith<ModulithException> { db.inBranchTx(UUID.randomUUID(), LockMode.SHARED) { } }
     }
 }

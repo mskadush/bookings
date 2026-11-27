@@ -3,7 +3,6 @@ package booking
 import booking.modules.booking.domain.cancel
 import booking.modules.booking.domain.confirm
 import booking.modules.booking.inbound.http.models.ConfirmRequest
-import booking.platform.infrastructure.auth.caller
 import booking.platform.infrastructure.auth.jwks
 import booking.platform.infrastructure.ktor.module
 import com.auth0.jwt.JWT

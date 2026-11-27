@@ -17,21 +17,27 @@ Source: `App.kt:47`, `Availability.kt:109`, `Confirm.kt:142`, `ChangeRoutes.kt:3
 
 | Status | Body | When |
 |---|---|---|
-| 400 | `{"error":"bad_request"}` | Bad number, date, instant or enum, and a malformed or incomplete JSON body (`App.kt`) |
-| 400 | `{"error":"unknown_reference"}` | A write names an id that does not exist (foreign key violation, SQLSTATE 23503), e.g. an unknown skill |
-| 400 | `{"error":"bad_<name>"}` | Path or query id missing or not a UUID (`App.kt:31`); `bad_status` for a status other than COMPLETED/NO_SHOW |
-| 401 | Ktor default (no JSON) | Missing, malformed or unverifiable token, wrong issuer, or wrong audience |
-| 401 | `{"error":"bad_token"}` | Token verified but `sub`/`email` (customer) or `sub` (staff) missing |
-| 403 | `{"error":"no_staff_role"}`, `not_assigned`, `manager_only` | See auth column |
-| 404 | `{"error":"<what>_not_found"}` | `branch`, `booking`, `closure`, `shift`, `advisor`. For a booking not owned by the calling customer: `booking_not_found` |
-| 409 | `{"error":"slot_taken","nearby":["<UTC instant>", ...]}` | No advisor free at the time; `nearby` has up to 5 free starts, omitted if none |
-| 409 | `{"error":"one_booking_per_day"}` | Customer has another live booking that local day, different from the request |
-| 409 | `{"error":"stale_version"}` | `version` in the body is not the booking's current version |
-| 409 | `{"error":"not_confirmed"}` | Booking is no longer `CONFIRMED` |
-| 422 | `{"error":"<reason>"}` | `unknown_type`, `too_soon`, `too_far`, `outside_hours`, `not_on_grid`, `closed`, `not_past` |
+Every body is `{"code":"...","message":"..."}` (plus `nearby` on `slot_taken`). `message` is generic text; clients read `code`.
+Service code throws only 409 (WARN log) or 500 (ERROR log); 401 and 403 come from auth, 400 from parsing.
 
-Check order for staff booking routes: booking lookup (404), role claim (403), assignment (403), body, then the change.
-For branch routes the branch is read before the assignment check, so an unknown branch is 404 before 403.
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | Bad number, date, instant or enum, and a malformed or incomplete JSON body |
+| 400 | `bad_<name>` | Path or query id missing or not a UUID |
+| 401 | Ktor default (no JSON) | Missing, malformed or unverifiable token, wrong issuer, or wrong audience |
+| 401 | `bad_token` | Token verified but `sub`/`email` (customer) or `sub` (staff) missing |
+| 403 | `no_staff_role`, `not_assigned`, `manager_only` | See auth column |
+| 409 | `<what>_not_found` | `branch`, `booking`, `closure`, `shift`, `advisor`. For a booking not owned by the calling customer: `booking_not_found` |
+| 409 | `unknown_reference` | A write names an id that does not exist (foreign key violation, SQLSTATE 23503), e.g. an unknown skill |
+| 409 | `slot_taken` | No advisor free at the time; body adds `nearby`, up to 5 free starts (UTC instants), omitted if none |
+| 409 | `one_booking_per_day` | Customer has another live booking that local day, different from the request |
+| 409 | `stale_version` | `version` in the body is not the booking's current version |
+| 409 | `not_confirmed` | Booking is no longer `CONFIRMED` |
+| 409 | `unknown_type`, `too_soon`, `too_far`, `outside_hours`, `not_on_grid`, `closed`, `not_past`, `bad_status` | The request breaks a booking rule (formerly 422, and 400 for `bad_status`) |
+| 500 | `INTERNAL_ERROR` | Anything unexpected |
+
+Check order for staff booking routes: booking lookup (409 `booking_not_found`), role claim (403), assignment (403), body, then the change.
+For branch routes the branch is read before the assignment check, so an unknown branch is 409 `branch_not_found` before 403.
 Times are UTC instants in ISO-8601 (`2026-12-01T10:00:00Z`); `day` is a branch-local `YYYY-MM-DD`.
 
 ## Public and customer

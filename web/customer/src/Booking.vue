@@ -41,7 +41,7 @@ const book = (start: string) => guard(async () => {
   nearby.value = []
   const r = await confirm(branch.value!.id, type.value!.id, start)
   if ('booking' in r) { done.value = r.booking; return }
-  msg.value = r.error === 'one_booking_per_day' ? 'You already have a booking that day.' : 'That time was just taken. Nearby times:'
+  msg.value = r.code === 'one_booking_per_day' ? 'You already have a booking that day.' : 'That time was just taken. Nearby times:'
   nearby.value = r.nearby
   await loadFree()
 })

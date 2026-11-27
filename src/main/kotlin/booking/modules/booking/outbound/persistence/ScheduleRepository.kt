@@ -8,7 +8,7 @@ import booking.modules.booking.outbound.persistence.models.AdvisorSkills
 import booking.modules.booking.outbound.persistence.models.Advisors
 import booking.modules.booking.outbound.persistence.models.Closures
 import booking.modules.booking.outbound.persistence.models.OpeningHours
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.ktor.notFound
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -46,7 +46,7 @@ fun BranchTx.removeClosure(closureId: UUID) {
     requireExclusive()
     val branch = branchId
     val rows = Closures.deleteWhere { (Closures.id eq closureId) and (Closures.branchId eq branch) }
-    if (rows == 0) throw ApiError.notFound("closure")
+    if (rows == 0) throw notFound("closure")
 }
 
 /** Adds a shift or leave for an advisor of this branch and returns its id. */
@@ -65,7 +65,7 @@ fun BranchTx.removeShift(advisorId: UUID, shiftId: UUID) {
     requireExclusive()
     advisorHere(advisorId)
     val rows = AdvisorShifts.deleteWhere { (AdvisorShifts.id eq shiftId) and (AdvisorShifts.advisorId eq advisorId) }
-    if (rows == 0) throw ApiError.notFound("shift")
+    if (rows == 0) throw notFound("shift")
 }
 
 /** Gives an advisor of this branch a skill. Repeating it is fine. */
@@ -96,5 +96,5 @@ private fun BranchTx.advisorHere(advisorId: UUID) {
     val found = Advisors.select(Advisors.id)
         .where { (Advisors.id eq advisorId) and (Advisors.branchId eq branchId) }
         .empty()
-    if (found) throw ApiError.notFound("advisor")
+    if (found) throw notFound("advisor")
 }

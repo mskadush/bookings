@@ -1,7 +1,6 @@
 package booking.modules.booking.domain
 
 import booking.models.Booking
-import booking.modules.booking.domain.models.Actor
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.models.Target
 import booking.modules.booking.outbound.events.record
@@ -16,39 +15,40 @@ import booking.modules.booking.outbound.persistence.loadDay
 import booking.modules.booking.outbound.persistence.models.BookingRow
 import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.row
-import booking.platform.infrastructure.ktor.ApiError
+import booking.platform.infrastructure.auth.CUSTOMER
+import booking.platform.infrastructure.auth.who
+import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.persistence.Db
 import booking.platform.infrastructure.persistence.Violation
 import booking.platform.infrastructure.persistence.attempt
 import booking.platform.infrastructure.persistence.violation
-import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import za.skadush.framework.context.RequestContext
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
 private const val NEARBY = 5
 
-private fun stale() = ApiError(HttpStatusCode.Conflict, "stale_version")
+private fun stale() = conflict("stale_version")
 
 // Branch lock first (the caller), then the booking row. A stale version is re-read by the client, never retried.
-private fun BranchTx.lockRow(id: UUID, version: Int, actor: Actor): BookingRow {
+private fun BranchTx.lockRow(id: UUID, version: Int, ctx: RequestContext): BookingRow {
     val row = BOOKING_ROWS.selectAll()
         .where { (Bookings.id eq id) and (Bookings.branchId eq branchId) }
         .forUpdate(LOCK_BOOKING)
         .firstOrNull()?.row()
     val refusal = when {
-        row == null || (actor.customerSubject != null && actor.customerSubject != row.subject) ->
-            ApiError.notFound("booking")
+        row == null || (ctx.caller.kind == CUSTOMER && ctx.userId != row.subject) -> notFound("booking")
         row.view.version != version -> stale()
-        row.view.status != "CONFIRMED" -> ApiError(HttpStatusCode.Conflict, "not_confirmed")
+        row.view.status != "CONFIRMED" -> conflict("not_confirmed")
         else -> null
     }
-    if (refusal != null || row == null) throw refusal ?: ApiError.notFound("booking")
+    if (refusal != null || row == null) throw refusal ?: notFound("booking")
     return row
 }
 
@@ -93,30 +93,30 @@ internal fun BranchTx.moveTo(row: BookingRow, to: Target, advisors: List<UUID>, 
         ?.also { record(row.view.id, event, it.version, who) }
 
 /** Customer or staff cancels. The time frees at once. */
-fun Db.cancel(id: UUID, version: Int, actor: Actor): Booking =
-    inBranchTx(branchOf(id), LockMode.SHARED) { setStatus(lockRow(id, version, actor), "CANCELLED", true, actor.label) }
+fun Db.cancel(ctx: RequestContext, id: UUID, version: Int): Booking =
+    inBranchTx(branchOf(id), LockMode.SHARED) { setStatus(lockRow(id, version, ctx), "CANCELLED", true, ctx.who()) }
 
 /** Staff close a past booking as COMPLETED or NO_SHOW. Both keep the time. */
-fun Db.finish(clock: Clock, id: UUID, version: Int, status: String, actor: Actor): Booking {
-    if (status != "COMPLETED" && status != "NO_SHOW") throw ApiError(HttpStatusCode.BadRequest, "bad_status")
+fun Db.finish(ctx: RequestContext, clock: Clock, id: UUID, version: Int, status: String): Booking {
+    if (status != "COMPLETED" && status != "NO_SHOW") throw conflict("bad_status")
     return inBranchTx(branchOf(id), LockMode.SHARED) {
-        val row = lockRow(id, version, actor)
-        if (row.slot.end > clock.instant()) throw ApiError(HttpStatusCode.UnprocessableEntity, "not_past")
-        setStatus(row, status, false, actor.label)
+        val row = lockRow(id, version, ctx)
+        if (row.slot.end > clock.instant()) throw conflict("not_past")
+        setStatus(row, status, false, ctx.who())
     }
 }
 
 /** Moves the booking to [start], keeping its advisor when free. Same rules and 409 as a confirm. */
-fun Db.reschedule(clock: Clock, id: UUID, version: Int, start: Instant, actor: Actor): Booking =
+fun Db.reschedule(ctx: RequestContext, clock: Clock, id: UUID, version: Int, start: Instant): Booking =
     inBranchTx(branchOf(id), LockMode.SHARED) {
-        val row = lockRow(id, version, actor)
+        val row = lockRow(id, version, ctx)
         val duration = row.slot.length()
         val branch = branchInfo(branchId)
         val slot = Span(start, start.plus(duration))
         val day = loadDay(branchId, row.skillId, branch, start.atZone(branch.zone).toLocalDate())
         val now = clock.instant()
-        day.rejection(slot, now)?.let { throw ApiError(HttpStatusCode.UnprocessableEntity, it) }
+        day.rejection(slot, now)?.let { throw conflict(it) }
         val advisors = day.ignoringBookings().freeAdvisors(slot).sortedBy { it != row.view.advisorId }
-        moveTo(row, Target(slot, day.day), advisors, "RESCHEDULED", actor.label)
+        moveTo(row, Target(slot, day.day), advisors, "RESCHEDULED", ctx.who())
             ?: throw conflict("slot_taken", day.freeStarts(duration, now).nearest(start, NEARBY))
     }

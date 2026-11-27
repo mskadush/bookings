@@ -2,16 +2,15 @@ package booking
 
 import booking.models.Booking
 import booking.modules.booking.domain.confirm
-import booking.modules.booking.domain.models.Caller
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.modules.booking.outbound.persistence.LockMode
 import booking.modules.booking.outbound.persistence.addClosure
 import booking.modules.booking.outbound.persistence.inBranchTx
-import booking.platform.infrastructure.auth.caller
-import booking.platform.infrastructure.ktor.ApiError
+import za.skadush.framework.models.ModulithException
 import booking.platform.infrastructure.persistence.Db
 import io.ktor.http.HttpStatusCode
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.AfterAll
@@ -39,18 +38,18 @@ class ConfirmTest {
         pool.shutdownNow()
     }
 
-    private fun Db.book(f: Fixture, who: Caller, start: Instant, typeId: UUID = f.typeId) =
+    private fun Db.book(f: Fixture, who: TestCaller, start: Instant, typeId: UUID = f.typeId) =
         confirm(CLOCK, who, ConfirmRequest(f.branchId, typeId, start.toString()))
 
-    private fun refused(status: HttpStatusCode, code: String, block: () -> Unit): ApiError {
-        val e = assertFailsWith<ApiError> { block() }
-        assertEquals(status, e.status)
-        assertEquals(code, e.code)
+    private fun refused(status: HttpStatusCode, code: String, block: () -> Unit): ModulithException {
+        val e = assertFailsWith<ModulithException> { block() }
+        assertEquals(status, e.statusCode)
+        assertEquals(code, e.errorCode)
         return e
     }
 
-    private fun nearby(e: ApiError): List<String> =
-        (e.extra["nearby"] as JsonArray).map { (it as JsonPrimitive).content }
+    private fun nearby(e: ModulithException): List<String> =
+        (Json.parseToJsonElement(e.metadata.getValue("body.nearby")) as JsonArray).map { (it as JsonPrimitive).content }
 
     @Test
     fun `confirm creates the booking with its outbox and audit rows`() {
@@ -70,7 +69,7 @@ class ConfirmTest {
     fun `rules are refused with 422 and a reason`() {
         val f = Fixture(db)
         f.closure(f.at(TUESDAY, 12), f.at(TUESDAY, 13))
-        val unprocessable = HttpStatusCode.UnprocessableEntity
+        val unprocessable = HttpStatusCode.Conflict
         refused(unprocessable, "too_soon") { db.book(f, caller(), NOW.plusSeconds(60)) }
         refused(unprocessable, "too_far") { db.book(f, caller(), f.at(TUESDAY.plusDays(60), 10)) }
         refused(unprocessable, "outside_hours") { db.book(f, caller(), f.at(TUESDAY, 8)) }
@@ -124,7 +123,7 @@ class ConfirmTest {
         db.ds.connection.use { listener ->
             listener.createStatement().use { it.execute("LISTEN \"branch_${f.branchId}\"") }
             val pg = listener.unwrap(PGConnection::class.java)
-            refused(HttpStatusCode.UnprocessableEntity, "outside_hours") { db.book(f, who, f.at(TUESDAY, 8)) }
+            refused(HttpStatusCode.Conflict, "outside_hours") { db.book(f, who, f.at(TUESDAY, 8)) }
             assertEquals(0, db.count("SELECT count(*) FROM customer WHERE external_subject = ?", who.subject))
             assertEquals(0, (pg.getNotifications(500) ?: emptyArray()).size)
             val view = db.book(f, who, f.at(TUESDAY, 10))
@@ -149,12 +148,12 @@ class ConfirmTest {
             }
         }
         assertTrue(held.await(5, TimeUnit.SECONDS))
-        val confirm = pool.submit<ApiError> { assertFailsWith<ApiError> { db.book(f, caller(), slot) } }
+        val confirm = pool.submit<ModulithException> { assertFailsWith<ModulithException> { db.book(f, caller(), slot) } }
         Thread.sleep(300)
         assertTrue(!confirm.isDone, "confirm did not wait for the closure")
         release.countDown()
         closure.get(5, TimeUnit.SECONDS)
-        assertEquals("closed", confirm.get(5, TimeUnit.SECONDS).code)
+        assertEquals("closed", confirm.get(5, TimeUnit.SECONDS).errorCode)
     }
 
     @Test
@@ -165,8 +164,8 @@ class ConfirmTest {
             pool.submit<String> {
                 try {
                     db.book(f, caller(n), slot).status
-                } catch (e: ApiError) {
-                    e.code
+                } catch (e: ModulithException) {
+                    e.errorCode
                 }
             }
         }.map { it.get(30, TimeUnit.SECONDS) }

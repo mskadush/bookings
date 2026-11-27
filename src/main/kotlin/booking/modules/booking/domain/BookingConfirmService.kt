@@ -3,7 +3,6 @@ package booking.modules.booking.domain
 import booking.models.AppointmentType
 import booking.models.Booking
 import booking.modules.booking.domain.models.BranchInfo
-import booking.modules.booking.domain.models.Caller
 import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.inbound.http.models.ConfirmRequest
@@ -17,12 +16,10 @@ import booking.modules.booking.outbound.persistence.inBranchTx
 import booking.modules.booking.outbound.persistence.loadDay
 import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.models.Customers
-import booking.platform.infrastructure.ktor.ApiError
 import booking.platform.infrastructure.persistence.Db
 import booking.platform.infrastructure.persistence.Violation
 import booking.platform.infrastructure.persistence.attempt
 import booking.platform.infrastructure.persistence.violation
-import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.neq
@@ -32,6 +29,7 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import za.skadush.framework.context.RequestContext
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -45,11 +43,11 @@ private const val NEARBY = 5
  *
  * Branch FOR SHARE, customer FOR UPDATE, checks, insert, outbox and audit, then NOTIFY on commit.
  */
-fun Db.confirm(clock: Clock, who: Caller, req: ConfirmRequest): Booking =
+fun Db.confirm(clock: Clock, ctx: RequestContext, email: String, req: ConfirmRequest): Booking =
     inBranchTx(req.branchId, LockMode.SHARED) {
         val start = Instant.parse(req.start)
         val type = appointmentType(req.typeId)
-        val customerId = lockCustomer(who)
+        val customerId = lockCustomer(ctx.userId, email)
         val branch = branchInfo(branchId)
         val day = loadDay(branchId, type.skillId, branch, start.atZone(branch.zone).toLocalDate())
         val slot = Span(start, start.plus(Duration.ofMinutes(type.durationMinutes.toLong())))
@@ -63,7 +61,7 @@ fun Db.confirm(clock: Clock, who: Caller, req: ConfirmRequest): Booking =
             replayOrRefuse(existing, req, slot)
         } else {
             val now = clock.instant()
-            day.rejection(slot, now)?.let { throw ApiError(HttpStatusCode.UnprocessableEntity, it) }
+            day.rejection(slot, now)?.let { throw conflict(it) }
             val booking = day.freeAdvisors(slot)
                 .firstNotNullOfOrNull { tryInsert(customerId, it, type.id, slot, day.day) }
                 ?: throw conflict("slot_taken", nearbyTimes(type, branch, day, start, now))
@@ -91,12 +89,12 @@ private fun replayOrRefuse(existing: Booking, req: ConfirmRequest, slot: Span): 
     }
 
 // The customer row is created on first sight, then locked: one confirm per customer at a time.
-private fun lockCustomer(who: Caller): UUID {
+private fun lockCustomer(subject: String, email: String): UUID {
     Customers.insertIgnore {
-        it[externalSubject] = who.subject
-        it[email] = who.email
+        it[externalSubject] = subject
+        it[Customers.email] = email
     }
-    return Customers.select(Customers.id).where { Customers.externalSubject eq who.subject }
+    return Customers.select(Customers.id).where { Customers.externalSubject eq subject }
         .forUpdate(ForUpdateOption.ForUpdate).single()[Customers.id]
 }
 

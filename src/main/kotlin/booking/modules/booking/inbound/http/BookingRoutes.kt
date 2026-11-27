@@ -2,13 +2,14 @@ package booking.modules.booking.inbound.http
 
 import booking.modules.booking.domain.cancel
 import booking.modules.booking.domain.confirm
-import booking.modules.booking.domain.models.Actor
 import booking.modules.booking.domain.reschedule
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.modules.booking.inbound.http.models.RescheduleBody
 import booking.modules.booking.inbound.http.models.VersionBody
 import booking.modules.booking.outbound.persistence.blocking
-import booking.platform.infrastructure.auth.caller
+import booking.platform.infrastructure.auth.CUSTOMER
+import booking.platform.infrastructure.auth.customerEmail
+import booking.platform.infrastructure.auth.requestContext
 import booking.platform.infrastructure.ktor.uuid
 import booking.platform.infrastructure.persistence.Db
 import io.ktor.http.HttpStatusCode
@@ -23,27 +24,25 @@ import java.time.Instant
 /** `POST /bookings`: a replayed confirm answers 201 with the original booking. */
 fun Route.confirmRoute(db: Db, clock: Clock) {
     post("/bookings") {
-        val who = call.caller()
+        val ctx = call.requestContext(CUSTOMER)
         val req = call.receive<ConfirmRequest>()
-        call.respond(HttpStatusCode.Created, blocking { db.confirm(clock, who, req) })
+        call.respond(HttpStatusCode.Created, blocking { db.confirm(clock, ctx, call.customerEmail(), req) })
     }
 }
 
 /** The customer's own bookings: cancel and reschedule, each with the version read. */
 fun Route.customerChangeRoutes(db: Db, clock: Clock) {
     post("/bookings/{id}/cancel") {
-        val who = call.caller()
+        val ctx = call.requestContext(CUSTOMER)
         val id = call.uuid("id")
         val body = call.receive<VersionBody>()
-        val actor = Actor("customer:${who.subject}", who.subject)
-        call.respond(blocking { db.cancel(id, body.version, actor) })
+        call.respond(blocking { db.cancel(ctx, id, body.version) })
     }
     post("/bookings/{id}/reschedule") {
-        val who = call.caller()
+        val ctx = call.requestContext(CUSTOMER)
         val id = call.uuid("id")
         val body = call.receive<RescheduleBody>()
         val start = Instant.parse(body.start)
-        val actor = Actor("customer:${who.subject}", who.subject)
-        call.respond(blocking { db.reschedule(clock, id, body.version, start, actor) })
+        call.respond(blocking { db.reschedule(ctx, clock, id, body.version, start) })
     }
 }
