@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import redis.clients.jedis.JedisPubSub
 import redis.clients.jedis.exceptions.JedisException
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
@@ -22,15 +23,16 @@ interface EventSource : AutoCloseable {
 }
 
 /**
- * After a branch transaction commits: drop the branch's cached free times, then publish its events.
+ * After a branch transaction commits: drop the changed days of the branch's cached free times (all, for a schedule
+ * write), then publish its events.
  *
  * Evicting after the commit, never before, keeps a reader from refilling the cache with pre-commit data.
  * A Redis failure is logged: events are not durable and the cache has a TTL.
  */
-class RedisCommit(private val redis: Redis) : (Long, List<String>) -> Unit {
-    /** The hook for [Db.afterCommit]. */
-    override fun invoke(branchId: Long, payloads: List<String>) = redis.safely(Unit) { j ->
-        j.del("$FREE_PREFIX$branchId")
+class RedisCommit(private val redis: Redis) : AfterCommit {
+    /** The hook for [Db.afterCommit]: the changed [days] only, or the whole branch when null. */
+    override fun invoke(branchId: Long, payloads: List<String>, days: Set<LocalDate>?) = redis.safely(Unit) { j ->
+        evictShared(j, branchId, days)
         payloads.forEach { j.publish("$PREFIX$branchId", it) }
     }
 }
@@ -47,7 +49,7 @@ class RedisCommit(private val redis: Redis) : (Long, List<String>) -> Unit {
  */
 class RedisBranchEvents(
     private val redis: Redis,
-    private val onChange: (branchId: Long?) -> Unit = {},
+    private val onChange: (branchId: Long?, payload: String) -> Unit = { _, _ -> },
 ) : EventSource {
     private val flows = ConcurrentHashMap<Long, MutableSharedFlow<String>>()
 
@@ -85,14 +87,14 @@ class RedisBranchEvents(
 
     private inner class Listener : JedisPubSub() {
         override fun onPSubscribe(pattern: String?, subscribedChannels: Int) {
-            onChange(null)
+            onChange(null, RESYNC)
             flows.values.forEach { it.tryEmit(RESYNC) }
         }
 
         override fun onPMessage(pattern: String?, channel: String?, message: String?) {
             val id = channel?.removePrefix(PREFIX)?.toLongOrNull()
             if (id == null || message == null) return
-            onChange(id)
+            onChange(id, message)
             flow(id).tryEmit(message)
         }
     }

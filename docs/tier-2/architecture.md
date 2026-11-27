@@ -6,10 +6,10 @@ Same components as [Tier 1](../tier-1/architecture.md#components); no service is
 flowchart LR
   R["GET /branches/{id}/free"] --> FC["FreeTimesCache (Caffeine)"]
   FC -->|"miss: loadDay, 5 statements"| PG[("Postgres primary")]
-  W["inBranchTx commit"] -->|"Db.onBranchCommit: evict(branch)"| FC
+  W["inBranchTx commit"] -->|"Db.onBranchCommit: evict(branch, days)"| FC
   W -->|"pg_notify branch_N"| PG
   PG -->|"NOTIFY on commit"| BE["BranchEvents LISTEN (this and the other Ktor)"]
-  BE -->|"onChange(branch): evict; reconnect: clear"| FC
+  BE -->|"onChange(branch, payload): evict days; reconnect: clear"| FC
 ```
 
 ## The cache (`FreeTimesCache.kt`)
@@ -26,6 +26,10 @@ flowchart LR
 A stale entry is safe: the confirm transaction re-checks, so the worst case is 409 `slot_taken`, never a double booking
 (spec, "Availability and caching"). A reader that loaded before a commit can still store its pre-commit data after the
 eviction; the 1-minute TTL bounds that.
+
+Eviction is per (branch, day): a booking write names its days in the NOTIFY payload (`days`; a reschedule names two) and
+only those days leave the branch's entry. Rule writes, a payload without days and a LISTEN reconnect evict the whole branch
+or cache. Whole-branch eviction gave a 55% hit rate at 50 confirms/s.
 
 ## Differences in the data path
 

@@ -67,7 +67,7 @@ fun Db.hold(clock: Clock, ttl: Duration, branchId: Long, subject: String, want: 
         day.freeStarts(length, now).firstNotNullOfOrNull { start ->
             val slot = Span(start, start.plus(length))
             day.freeAdvisors(slot).firstNotNullOfOrNull { tryHold(customerId, it, type.id, slot, day.day, expires) }
-        }?.also { record(it.bookingId, "HELD", it.version, "customer:$customerId", mail = false) }
+        }?.also { record(it.bookingId, "HELD", it.version, "customer:$customerId", listOf(want.day), mail = false) }
     }
 
 // A savepoint lets the next advisor be tried after a clash aborts the statement.
@@ -148,7 +148,7 @@ private fun BranchTx.promote(view: BookingView, who: String): BookingView {
         it[version] = next
     }
     if (rows != 1) throw ApiError(HttpStatusCode.Conflict, "stale_version")
-    record(view.id, "CONFIRMED", next, who)
+    record(view.id, "CONFIRMED", next, who, listOf(LocalDate.parse(view.localDate)))
     return view.copy(status = "CONFIRMED", version = next)
 }
 
@@ -160,7 +160,7 @@ private fun BranchTx.cancelHold(view: BookingView, who: String) {
         it[holdExpiresAt] = null
         it[version] = next
     }
-    record(view.id, "CANCELLED", next, who, mail = false)
+    record(view.id, "CANCELLED", next, who, listOf(LocalDate.parse(view.localDate)), mail = false)
 }
 
 /**

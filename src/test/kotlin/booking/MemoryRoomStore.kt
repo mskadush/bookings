@@ -59,5 +59,6 @@ class MemoryRoomStore : RoomStore {
 /** The Tier 3 wiring over Postgres NOTIFY and an in-process cache: what route tests need beside the room. */
 fun testTier3(db: Db, room: WaitingRoom = WaitingRoom(MemoryRoomStore()), tenants: TenantGuard? = null): Tier3 {
     val cache = FreeTimesCache()
-    return Tier3(BranchEvents(db.cfg) { id -> if (id == null) cache.clear() else cache.evict(id) }, cache, room, tenants)
+    val events = BranchEvents(db.cfg) { id, payload -> if (id == null) cache.clear() else cache.evictFor(id, payload) }
+    return Tier3(events, cache, room, tenants)
 }

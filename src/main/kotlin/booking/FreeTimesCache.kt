@@ -5,6 +5,10 @@ import com.github.benmanes.caffeine.cache.Ticker
 import io.opentelemetry.api.common.AttributeKey
 import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.api.metrics.Meter
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.time.Duration
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
@@ -19,8 +23,9 @@ private data class DayKey(val skillId: Long, val day: LocalDate)
 /**
  * The inputs of free-time (a [DayData]) per (branch, skill, day), in this process only.
  *
- * Entries are grouped by branch so one eviction drops the whole branch, and they die together one [TTL] after the
- * branch's first entry (a backstop for a missed NOTIFY). A stale entry is safe: the confirm transaction re-checks.
+ * Entries are grouped by branch so a schedule write drops the whole branch, a booking change only its days, and they
+ * die together one [TTL] after the branch's first entry (a backstop for a missed NOTIFY). A stale entry is safe: the
+ * confirm transaction re-checks.
  *
  * With a [shared] second level (Tier 3: a regional Redis), a local miss asks it before the database, and a database
  * load fills it. A [shared] failure is the store's own business: it answers null and drops writes.
@@ -45,8 +50,26 @@ class FreeTimesCache(
         return local ?: (remote ?: load().also { shared?.put(branchId, skillId, it) }).also { entries[key] = it }
     }
 
-    /** Drops every entry of the branch. Call after the change has committed, never before. */
-    fun evict(branchId: Long) = branches.invalidate(branchId)
+    /**
+     * Drops the branch's entries of the given local [days] (all skills: a booking takes an advisor who has several),
+     * or the whole branch when [days] is null. Call after the change has committed, never before.
+     */
+    fun evict(branchId: Long, days: Set<LocalDate>? = null) {
+        if (days == null) {
+            branches.invalidate(branchId)
+        } else {
+            branches.getIfPresent(branchId)?.keys?.removeIf { it.day in days }
+        }
+    }
+
+    /** Evicts for a NOTIFY [payload]: the days it names, or the whole branch when it names none (or is unreadable). */
+    fun evictFor(branchId: Long, payload: String) {
+        val days = runCatching {
+            Json.parseToJsonElement(payload).jsonObject["days"]?.jsonArray
+                ?.map { LocalDate.parse(it.jsonPrimitive.content) }
+        }.getOrNull()
+        evict(branchId, days?.toSet())
+    }
 
     /** Drops everything, for when NOTIFY events may have been missed. */
     fun clear() = branches.invalidateAll()

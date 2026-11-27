@@ -24,7 +24,9 @@ class Tier3(
             val directory = Directory.fromFile(env["DIRECTORY_FILE"] ?: DEFAULT_DIRECTORY)
             val room = WaitingRoom(RedisRoomStore(redis, clock))
             val cache = FreeTimesCache(shared = RedisSharedDays(redis))
-            val events = RedisBranchEvents(redis) { id -> if (id == null) cache.clear() else cache.evict(id) }
+            val events = RedisBranchEvents(redis) { id, payload ->
+                if (id == null) cache.clear() else cache.evictFor(id, payload)
+            }
             return Tier3(events, cache, room, TenantGuard(region, directory))
         }
     }

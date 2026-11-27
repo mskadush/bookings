@@ -2,6 +2,7 @@ package booking
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import io.opentelemetry.api.GlobalOpenTelemetry
 import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -9,6 +10,7 @@ import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.sql.Connection
+import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.sql.DataSource
 
@@ -31,17 +33,18 @@ enum class Violation(val sqlState: String) {
 /** The [Violation] behind this failure, or null for any other SQL error. */
 val ExposedSQLException.violation: Violation? get() = Violation.entries.firstOrNull { it.sqlState == sqlState }
 
-/** Told, after a branch transaction commits, which branch changed and the event payloads it wrote. */
-typealias AfterCommit = (branchId: Long, payloads: List<String>) -> Unit
+/** Told, after a branch transaction commits, which branch changed, the event payloads it wrote and the days it changed
+ * (null: the whole branch). */
+typealias AfterCommit = (branchId: Long, payloads: List<String>, days: Set<LocalDate>?) -> Unit
 
 /**
  * Pooled Postgres access through Exposed. Every transaction borrows a connection and returns it.
  *
  * Nested transactions are savepoints and a failed block is never retried, so a constraint clash surfaces at once.
  */
-class Db(val ds: DataSource, val cfg: DbConfig, val afterCommit: AfterCommit = { _, _ -> }) : AutoCloseable {
-    /** Called with the branch id after each branch transaction commits (see [inBranchTx]). */
-    val onBranchCommit = CopyOnWriteArrayList<(Long) -> Unit>()
+class Db(val ds: DataSource, val cfg: DbConfig, val afterCommit: AfterCommit = { _, _, _ -> }) : AutoCloseable {
+    /** Called after each branch commit with the branch and the days it changed, null for all (see [inBranchTx]). */
+    val onBranchCommit = CopyOnWriteArrayList<(Long, Set<LocalDate>?) -> Unit>()
 
     private val database = Database.connect(
         ds,
@@ -66,13 +69,14 @@ class Db(val ds: DataSource, val cfg: DbConfig, val afterCommit: AfterCommit = {
 internal fun <T> attempt(block: () -> T): T = transaction { block() }
 
 /** A pool beats the bare driver: a connection per request would pay login every time. */
-fun connect(cfg: DbConfig, afterCommit: AfterCommit = { _, _ -> }): Db = Db(
+fun connect(cfg: DbConfig, afterCommit: AfterCommit = { _, _, _ -> }): Db = Db(
     HikariDataSource(
         HikariConfig().apply {
             jdbcUrl = cfg.url
             if (cfg.user.isNotBlank()) username = cfg.user
             if (cfg.password.isNotBlank()) password = cfg.password
             maximumPoolSize = cfg.poolSize
+            metricsTrackerFactory = PoolWaitMetrics(GlobalOpenTelemetry.getMeter("booking"))
         },
     ),
     cfg,

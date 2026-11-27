@@ -1,4 +1,5 @@
 -- Tier 2 dev data: branches 51..800 on top of the Tier 1 seed (same shape: 3 advisors, weekday shifts for 120 days).
+-- The ORDER BY keeps a branch's 3 advisor ids consecutive, so the (id + skill) % 3 rule gives every skill an advisor.
 -- Run once with scripts/seed-t2.sh. Inserts nothing when the branches exist.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -15,7 +16,7 @@ INSERT INTO opening_hours (branch_id, day_of_week, open_time, close_time)
 SELECT f.id, d, time '09:00', time '17:00' FROM fresh f, generate_series(1, 5) d;
 
 INSERT INTO advisor (branch_id, staff_subject)
-SELECT f.id, 'staff-' || f.id || '-' || n FROM fresh f, generate_series(1, 3) n;
+SELECT f.id, 'staff-' || f.id || '-' || n FROM fresh f, generate_series(1, 3) n ORDER BY f.id, n;
 
 INSERT INTO advisor_skill (advisor_id, skill_id)
 SELECT a.id, s.id FROM advisor a JOIN fresh f ON f.id = a.branch_id, skill s WHERE (a.id + s.id) % 3 <> 0;

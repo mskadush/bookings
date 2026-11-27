@@ -16,9 +16,9 @@ class FreeTimesCacheTest {
     private val cache = FreeTimesCache(Ticker { nanos.get() })
     private var loads = 0
 
-    private fun load(branchId: Long = 1, skillId: Long = 1) = cache.day(branchId, skillId, DAY) {
+    private fun load(branchId: Long = 1, skillId: Long = 1, day: LocalDate = DAY) = cache.day(branchId, skillId, day) {
         loads++
-        DayData(ZoneId.of("UTC"), DAY, Rules(30, Duration.ZERO), null, emptyList(), emptyList())
+        DayData(ZoneId.of("UTC"), day, Rules(30, Duration.ZERO), null, emptyList(), emptyList())
     }
 
     @Test
@@ -66,5 +66,39 @@ class FreeTimesCacheTest {
         cache.clear()
         load()
         assertEquals(2, loads)
+    }
+
+    @Test
+    fun `evicting days drops those days of every skill and keeps the other days and branches`() {
+        val next = DAY.plusDays(1)
+        load()
+        load(skillId = 2)
+        load(day = next)
+        load(branchId = 2)
+        cache.evict(1, setOf(DAY))
+        load()
+        load(skillId = 2)
+        assertEquals(6, loads)
+        load(day = next)
+        load(branchId = 2)
+        assertEquals(6, loads)
+    }
+
+    @Test
+    fun `a NOTIFY payload names the days to evict, none or garbage means the whole branch`() {
+        val next = DAY.plusDays(1)
+        load()
+        load(day = next)
+        cache.evictFor(1, """{"branchId":1,"event":"RESCHEDULED","days":["$DAY"]}""")
+        load(day = next)
+        assertEquals(2, loads)
+        load()
+        assertEquals(3, loads)
+        cache.evictFor(1, """{"branchId":1,"event":"SCHEDULE"}""")
+        load(day = next)
+        assertEquals(4, loads)
+        cache.evictFor(1, "not json")
+        load()
+        assertEquals(5, loads)
     }
 }

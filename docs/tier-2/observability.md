@@ -12,14 +12,17 @@ existing OTLP push every 10 s.
 | OTel instrument | Prometheus series | Labels |
 |---|---|---|
 | `booking.cache.requests` | `booking_cache_requests_total` | `result` = `hit` or `miss` |
+| `booking.db.pool.wait_ms` (histogram, ms) | `booking_db_pool_wait_ms_bucket` | none |
 
-The Tier 1 statement "no custom metrics" no longer holds. The Prometheus name is to be confirmed against the first run,
-like `PoolWaitHigh`. Pool wait stays on the agent's Hikari metric. There is no Alertmanager.
+Pool wait comes from `PoolWaitMetrics`, a Hikari `MetricsTrackerFactory`; the agent's own Hikari metric never reached Prometheus.
+
+The Tier 1 statement "no custom metrics" no longer holds. There is no Alertmanager.
 
 ## Alert (`infra/prometheus/alerts.yml`)
 
 | Alert | Expression | For | Meaning |
 |---|---|---|---|
+| `PoolWaitHigh` | `histogram_quantile(0.99, sum by (le) (rate(booking_db_pool_wait_ms_bucket[1m]))) > 100` | 1 m | Pool p99 wait above 100 ms |
 | `CacheHitRateLow` | `sum(rate(booking_cache_requests_total{result="hit"}[5m])) / sum(rate(booking_cache_requests_total[5m])) < 0.8` | 5 m | Hit rate below the T2 target of 80% |
 
 ## Load scripts
@@ -27,8 +30,10 @@ like `PoolWaitHigh`. Pool wait stays on the agent's Hikari metric. There is no A
 | Script | Load (oha) | Pass criteria | Watch while it runs |
 |---|---|---|---|
 | `seed-t2.sh` | none | 800 branches exist (adds 51..800; safe to repeat) | |
-| `steady-t2.sh` | Reads: `oha -z DUR -q 1000 -c 200 --urls-from-file` over 800 branches x 3 types x 3 days (7,200 URLs, `DUR` default 120 s); confirms 50/s over 800 branches | Read p99 < 200 ms, no read errors, every confirm 201, hit rate > 0.8 and pool wait p99 < 100 ms (both queried from Prometheus after the run) | `CacheHitRateLow`, `PoolWaitHigh`, API CPU, Postgres CPU |
+| `steady-t2.sh` | Reads: `oha -z DUR -q 1000 -c 200 --urls-from-file` over 800 branches x 3 types x 3 days (7,200 URLs, `DUR` default 120 s); confirms 50/s from 6,000 distinct customers over 800 branches, each confirm's status and error code recorded; one warm-up pass over the 7,200 URLs first | Read p99 < 200 ms, no read errors, every confirm 201, hit rate > 0.8 and pool wait p99 < 100 ms (both queried from Prometheus after the run) | `CacheHitRateLow`, `PoolWaitHigh`, API CPU, Postgres CPU |
 | `all.sh` | seeds, then `steady`, `steady-t2`, `storm`, `retry`, `closure-race`, `failover` | Every Tier 1 test still passes on the 800-branch data | |
+
+The warm-up pass is explicit: a cold cache plus cold pool after the seed gave a p99 of 255 ms against 9.8 ms warm, a stampede of first reads, not a steady-state cost. The pool is 20 connections (`DB_POOL_SIZE` in `.env`). The script fails when Prometheus has no cache or pool-wait data, and reads oha's p99 in ms or sec. The seed must run on a fresh database: `seed-t2.sh` fails when a branch has no advisor for a skill.
 
 The run needs 120 s because the first minute fills the 7,200 hot keys: each key misses at most once per TTL, so the hit
 rate approaches 1 - (misses / views) = about 88% over two minutes and cannot reach 80% in 30 s. `steady-t2.sh` needs `oha`

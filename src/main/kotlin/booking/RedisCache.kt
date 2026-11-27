@@ -3,6 +3,7 @@ package booking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import redis.clients.jedis.Jedis
 import redis.clients.jedis.args.ExpiryOption
 import java.time.Duration
 import java.time.Instant
@@ -13,6 +14,18 @@ import java.time.ZoneId
 internal const val FREE_PREFIX = "free:"
 private const val TTL_SECONDS = 60L
 private val LOG = System.getLogger("booking.redis.cache")
+
+/** Drops the shared entries of [days] (every skill), or the whole branch hash when [days] is null. */
+internal fun evictShared(j: Jedis, branchId: Long, days: Set<LocalDate>?) {
+    val key = "$FREE_PREFIX$branchId"
+    if (days == null) {
+        j.del(key)
+        return
+    }
+    val suffixes = days.map { ":$it" }
+    val fields = j.hkeys(key).filter { f -> suffixes.any { f.endsWith(it) } }
+    if (fields.isNotEmpty()) j.hdel(key, *fields.toTypedArray())
+}
 
 /** The second level behind [FreeTimesCache]: shared by every Ktor of the region. */
 interface SharedDays {
@@ -26,8 +39,8 @@ interface SharedDays {
 /**
  * Redis as the second level: one hash per branch (`free:{branch}`), one field per (skill, day).
  *
- * A branch's days die together: [RedisCommit] deletes the hash after a commit, and the hash expires 60 seconds after
- * its first fill as the backstop for a lost eviction.
+ * A commit drops the days it changed ([RedisCommit]: their fields, or the whole hash for a schedule write), and the
+ * hash expires 60 seconds after its first fill as the backstop for a lost eviction.
  */
 class RedisSharedDays(private val redis: Redis) : SharedDays {
     override fun get(branchId: Long, skillId: Long, day: LocalDate): DayData? =
