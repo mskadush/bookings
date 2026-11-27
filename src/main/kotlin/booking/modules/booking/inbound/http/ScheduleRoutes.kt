@@ -1,11 +1,9 @@
 package booking.modules.booking.inbound.http
 
 import booking.models.AdvisorId
-import booking.models.BranchId
 import booking.models.ClosureId
 import booking.modules.booking.domain.AdvisorService
 import booking.modules.booking.domain.ScheduleService
-import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.Span
@@ -25,28 +23,14 @@ import booking.modules.booking.inbound.http.resources.ShiftsResource
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
-import io.ktor.server.routing.RoutingContext
-import za.skadush.framework.context.RequestContext
 import za.skadush.framework.http.Access
 import za.skadush.framework.http.delete
 import za.skadush.framework.http.get
 import za.skadush.framework.http.post
 import za.skadush.framework.http.put
 import za.skadush.framework.http.receiveBody
-import za.skadush.framework.http.requestContext
 import za.skadush.framework.models.PageResponse
-import java.util.UUID
 import kotlin.reflect.typeOf
-
-// The route's branch, once the caller is known to hold the operation's permission there.
-internal class Managed(val ctx: RequestContext, val branchId: BranchId)
-
-internal suspend fun RoutingContext.managed(policies: BranchPolicies, branch: UUID, op: BookingOperation): Managed {
-    val ctx = requestContext()
-    val branchId = BranchId(branch)
-    policies.manage.check(ctx, branchId, op)
-    return Managed(ctx, branchId)
-}
 
 /** Manager routes that change a schedule. Each runs under the exclusive branch lock, then reconciles bookings. */
 fun Route.scheduleRoutes(policies: BranchPolicies, schedule: ScheduleService, advisors: AdvisorService) {

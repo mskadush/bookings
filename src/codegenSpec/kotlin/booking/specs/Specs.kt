@@ -16,11 +16,11 @@ private const val HTTP_MODELS = "booking.modules.booking.inbound.http.models"
 object Specs : SpecSet({
     forSuffix("Response") { annotate(Serializable()) }
 
-    classSpec<Advisor>(suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
-    classSpec<AppointmentType>(suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
-    classSpec<Assignment>(suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
-    classSpec<Booking>(suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
-    classSpec<BranchSummary>(suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
-    classSpec<Closure>(suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
-    classSpec<Shift>(suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(Advisor::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(AppointmentType::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(Assignment::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(Booking::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(BranchSummary::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(Closure::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(Shift::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
 })
