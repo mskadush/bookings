@@ -2,8 +2,8 @@ package booking.architecture
 
 import com.lemonappdev.konsist.api.Konsist
 import com.lemonappdev.konsist.api.declaration.KoFileDeclaration
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import de.infix.testBalloon.framework.core.testSuite
+import io.kotest.matchers.shouldBe
 
 private val main: List<KoFileDeclaration> = Konsist.scopeFromDirectory("src/main/kotlin").files
 private val models: List<KoFileDeclaration> = Konsist.scopeFromDirectory("api-model/src/main/kotlin").files
@@ -169,12 +169,12 @@ internal val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
     "events:one-event-class-per-file-ending-Event" to ::eventFiles,
 )
 
-/** Layer rules, the write invariants, and the code-shape checks, over the production sources. */
-class BoundaryUnitTest {
-    @Test
-    fun `every boundary rule holds`() {
-        assertEquals(true, main.size > 50, "the production sources were found")
-        val broken = boundaryRules.mapValues { it.value() }.filterValues { it.isNotEmpty() }
-        assertEquals(emptyMap(), broken)
+/** Layer rules, the write invariants, and the code-shape checks, over the production sources: one test per rule. */
+val BoundaryUnitTest by testSuite("boundary") {
+    boundaryRules.forEach { (rule, offenders) ->
+        test(rule) {
+            (main.size > 50) shouldBe true // the scan found the sources, so an empty list means the rule holds
+            offenders() shouldBe emptyList<String>()
+        }
     }
 }

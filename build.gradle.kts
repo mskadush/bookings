@@ -3,6 +3,7 @@ plugins {
     kotlin("plugin.serialization") version "2.4.21"
     id("dev.detekt") version "2.0.0-alpha.6"
     id("za.skadush.codegen") version "0.4.6"
+    id("de.infix.testBalloon") version "1.1.0"
     application
 }
 
@@ -27,12 +28,17 @@ dependencies {
     implementation("za.skadush.framework:framework:0.9.0") { exclude(group = "org.mongodb") }
     runtimeOnly("org.slf4j:slf4j-jdk14:2.0.17")
 
-    testImplementation(kotlin("test"))
-    testImplementation("io.ktor:ktor-server-test-host:$ktor")
+    testImplementation("de.infix.testBalloon:testBalloon-framework-core:1.1.0")
+    testImplementation("io.kotest:kotest-assertions-core-jvm:6.2.4")
     testImplementation("com.lemonappdev:konsist:0.17.3")
-    testImplementation(platform("org.junit:junit-bom:5.13.4"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    // Stove owns the Postgres 17 container, the WireMock standing in for SendGrid, and the app under test.
+    testImplementation("com.trendyol:stove-ktor:0.26.0")
+    testImplementation("com.trendyol:stove-http:0.26.0")
+    testImplementation("com.trendyol:stove-wiremock:0.26.0")
+    testImplementation("com.trendyol:stove-postgres:0.26.0")
+    testImplementation("io.ktor:ktor-server-test-host:$ktor")
+    // TestBalloon 1.1.0 declares junit-platform 1.13.4; the launcher runs its engine.
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.4")
 }
 
 application { mainClass.set("booking.MainKt") }

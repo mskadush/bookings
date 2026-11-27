@@ -10,16 +10,21 @@ import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.nearest
 import booking.modules.booking.domain.openSpan
 import booking.modules.booking.domain.rejection
+import booking.platform.infrastructure.config.AppConfig
+import booking.platform.infrastructure.config.DbConfig
+import booking.platform.infrastructure.config.IssuerConfig
+import booking.support.*
+import de.infix.testBalloon.framework.core.TestConfig
+import de.infix.testBalloon.framework.core.aroundEachTest
+import de.infix.testBalloon.framework.core.testScope
+import de.infix.testBalloon.framework.core.testSuite
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import za.skadush.framework.models.ModulithException
 
 private val LONDON = ZoneId.of("Europe/London")
 private val ONE = AdvisorId(UUID.randomUUID())
@@ -49,8 +54,7 @@ private fun day(
     hours: Hours = Hours(LocalTime.of(9, 0), LocalTime.of(17, 0)),
 ) = DayData(zone, date, rules, hours, closures, advisors.toList())
 
-class FreeTimesTest {
-    @Test
+private class FreeTimesCases {
     fun `an empty day has a start every 30 minutes until the duration still fits`() {
         val d = day(advisor())
         assertEquals(16, d.freeStarts(HALF_HOUR, EARLY).size)
@@ -59,7 +63,6 @@ class FreeTimesTest {
         assertEquals(t(16), d.freeStarts(HOUR, EARLY).last())
     }
 
-    @Test
     fun `ranges are half open`() {
         val d = day(advisor(booked = listOf(span(t(10), t(11)))))
         val half = d.freeStarts(HALF_HOUR, EARLY)
@@ -70,20 +73,17 @@ class FreeTimesTest {
         assertFalse(t(9, 30) in hour || t(10, 30) in hour)
     }
 
-    @Test
     fun `a start is free if any advisor is free`() {
         val busy = advisor(ONE, booked = listOf(span(t(10), t(11))))
         assertTrue(t(10) in day(busy, advisor(TWO)).freeStarts(HOUR, EARLY))
         assertFalse(t(10) in day(busy, advisor(TWO, booked = listOf(span(t(10), t(10, 30))))).freeStarts(HOUR, EARLY))
     }
 
-    @Test
     fun `leave and shift edges limit the start`() {
         val d = day(advisor(shift = span(t(9), t(13)), leave = listOf(span(t(10), t(11)))))
         assertEquals(listOf(t(9), t(9, 30), t(11), t(11, 30), t(12), t(12, 30)), d.freeStarts(HALF_HOUR, EARLY))
     }
 
-    @Test
     fun `a closure removes overlapping starts for every advisor`() {
         val d = day(advisor(ONE), advisor(TWO), closures = listOf(span(t(12), t(13))))
         val starts = d.freeStarts(HOUR, EARLY)
@@ -91,7 +91,6 @@ class FreeTimesTest {
         assertTrue(t(11) in starts && t(13) in starts)
     }
 
-    @Test
     fun `lead time and booking window cut the ends`() {
         val d = day(advisor(), rules = Rules(1, HOUR))
         assertEquals(t(10), d.freeStarts(HALF_HOUR, t(9)).first())
@@ -99,7 +98,6 @@ class FreeTimesTest {
         assertEquals("too_far", d.rejection(span(t(10), t(11)), t(9).minus(Duration.ofDays(2))))
     }
 
-    @Test
     fun `rejection names the first broken rule`() {
         val d = day(advisor(), closures = listOf(span(t(12), t(13))))
         assertEquals("too_soon", d.rejection(span(t(10), t(11)), t(9, 30)))
@@ -110,7 +108,6 @@ class FreeTimesTest {
         assertEquals(null, d.rejection(span(t(11), t(12)), EARLY))
     }
 
-    @Test
     fun `spring forward day has one hour less`() {
         val date = LocalDate.of(2030, 3, 31)
         val hours = Hours(LocalTime.MIDNIGHT, LocalTime.of(4, 0))
@@ -121,7 +118,6 @@ class FreeTimesTest {
         assertEquals(expected, d.freeStarts(HALF_HOUR, Instant.parse("2030-03-01T00:00:00Z")))
     }
 
-    @Test
     fun `fall back day has one hour more`() {
         val date = LocalDate.of(2030, 10, 27)
         val hours = Hours(LocalTime.MIDNIGHT, LocalTime.of(4, 0))
@@ -133,9 +129,89 @@ class FreeTimesTest {
         assertEquals(Instant.parse("2030-10-27T03:30:00Z"), starts.last())
     }
 
-    @Test
     fun `nearest returns the closest times in order`() {
         val times = listOf(t(9), t(10), t(11), t(14), t(16))
         assertEquals(listOf(t(10), t(11), t(14)), times.nearest(t(12), 3))
+    }
+}
+
+private class ConfigCases {
+    private val env = mapOf(
+        "DB_URL" to "jdbc:postgresql://db/booking",
+        "CUSTOMER_ISSUER" to "https://customers",
+        "CUSTOMER_JWKS_URL" to "https://customers/jwks",
+        "STAFF_ISSUER" to "https://staff",
+        "STAFF_JWKS_URL" to "https://staff/jwks",
+        "SENDGRID_API_KEY" to "key",
+    )
+
+    fun `the committed file decodes with only the required keys set`() {
+        val cfg = AppConfig.load(env)
+        assertEquals(8080, cfg.port)
+        assertEquals(DbConfig("jdbc:postgresql://db/booking", "", "", 10), cfg.db)
+        assertEquals("booking", cfg.token.audience)
+        assertEquals(IssuerConfig("https://staff", "https://staff/jwks"), cfg.staff)
+        assertEquals("bookings@example.com", cfg.mail.from)
+    }
+
+    fun `a missing key lists itself`() {
+        val e = assertFailsWith<ModulithException> { AppConfig.load(env - "DB_URL" - "SENDGRID_API_KEY") }
+        assertEquals("config_invalid", e.errorCode)
+        assertTrue("db.url" in e.metadata && "sendgrid.api-key" in e.metadata, e.metadata.toString())
+        assertTrue("DB_URL" in e.metadata.getValue("db.url"))
+    }
+
+    fun `an env name overrides the file`() {
+        val cfg = AppConfig.load(env + mapOf("PORT" to "9090", "DB_POOL_SIZE" to "3", "TOKEN_AUDIENCE" to "bank"))
+        assertEquals(9090, cfg.port)
+        assertEquals(3, cfg.db.poolSize)
+        assertEquals("bank", cfg.token.audience)
+    }
+}
+
+val BookingUnitTest by testSuite("booking unit", testConfig = TestConfig.testScope(isEnabled = false)) {
+    testSuite("free times", testConfig = suiteEnd()) {
+        test("an empty day has a start every 30 minutes until the duration still fits") {
+            FreeTimesCases().`an empty day has a start every 30 minutes until the duration still fits`()
+        }
+        test("ranges are half open") {
+            FreeTimesCases().`ranges are half open`()
+        }
+        test("a start is free if any advisor is free") {
+            FreeTimesCases().`a start is free if any advisor is free`()
+        }
+        test("leave and shift edges limit the start") {
+            FreeTimesCases().`leave and shift edges limit the start`()
+        }
+        test("a closure removes overlapping starts for every advisor") {
+            FreeTimesCases().`a closure removes overlapping starts for every advisor`()
+        }
+        test("lead time and booking window cut the ends") {
+            FreeTimesCases().`lead time and booking window cut the ends`()
+        }
+        test("rejection names the first broken rule") {
+            FreeTimesCases().`rejection names the first broken rule`()
+        }
+        test("spring forward day has one hour less") {
+            FreeTimesCases().`spring forward day has one hour less`()
+        }
+        test("fall back day has one hour more") {
+            FreeTimesCases().`fall back day has one hour more`()
+        }
+        test("nearest returns the closest times in order") {
+            FreeTimesCases().`nearest returns the closest times in order`()
+        }
+    }
+
+    testSuite("config", testConfig = suiteEnd()) {
+        test("the committed file decodes with only the required keys set") {
+            ConfigCases().`the committed file decodes with only the required keys set`()
+        }
+        test("a missing key lists itself") {
+            ConfigCases().`a missing key lists itself`()
+        }
+        test("an env name overrides the file") {
+            ConfigCases().`an env name overrides the file`()
+        }
     }
 }

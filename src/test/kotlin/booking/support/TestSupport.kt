@@ -1,4 +1,7 @@
-package booking
+package booking.support
+
+import booking.CompositionRoot
+import booking.WiringOverrides
 
 import booking.models.AdvisorId
 import booking.models.AppointmentTypeId
@@ -49,25 +52,27 @@ val CLOCK: Clock = Clock.fixed(NOW, ZoneOffset.UTC)
 /** A Tuesday inside the booking window, after the lead time. */
 val TUESDAY: LocalDate = LocalDate.of(2030, 1, 8)
 
-/** One schema per call in the Postgres named by TEST_DB_URL, migrated and dropped at JVM exit. */
+/** One schema per call in the Postgres Stove started, migrated and dropped at JVM exit. */
 object TestDb {
     private val open = java.util.concurrent.ConcurrentLinkedQueue<Db>()
 
-    /** Closes every pool made since the last call. A JUnit extension calls it after each test class. */
+    /** Closes every pool made since the last call; each suite calls it when it ends. */
     fun closeAll() {
         generateSequence { open.poll() }.forEach { it.close() }
     }
 
-    fun create(): Db {
-        val base = System.getenv("TEST_DB_URL")
-            ?: error("set TEST_DB_URL, e.g. jdbc:postgresql://localhost:5432/booking?user=postgres&password=postgres")
+    /** A pool the caller closes itself, such as the one under the Stove app. [closeAll] leaves it alone. */
+    fun createOwned(): Db = create(track = false)
+
+    fun create(track: Boolean = true): Db {
+        val base = StoveEnv.jdbcBase
         val schema = "t_" + UUID.randomUUID().toString().replace("-", "")
         admin(base, "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public", "CREATE SCHEMA $schema")
-        Runtime.getRuntime().addShutdownHook(Thread { admin(base, "DROP SCHEMA $schema CASCADE") })
+        Runtime.getRuntime().addShutdownHook(Thread { runCatching { admin(base, "DROP SCHEMA $schema CASCADE") } })
         val sep = if ('?' in base) '&' else '?'
         val db = connect(DbConfig("$base${sep}currentSchema=$schema,public", "", "", 12))
         db.migrate()
-        open.add(db)
+        if (track) open.add(db)
         return db
     }
 
@@ -245,8 +250,3 @@ fun Db.finish(ctx: RequestContext, clock: Clock, id: BookingId, version: Int, st
 
 fun Db.reschedule(ctx: RequestContext, clock: Clock, id: BookingId, version: Int, start: Instant): Booking =
     runBlocking { testRoot(this@reschedule, clock).booking.changes.reschedule(ctx, id, version, start) }
-
-/** Closes the connection pools of a test class when it ends, so the suite stays under max_connections. */
-class ClosePools : org.junit.jupiter.api.extension.AfterAllCallback {
-    override fun afterAll(context: org.junit.jupiter.api.extension.ExtensionContext) = TestDb.closeAll()
-}
