@@ -1,5 +1,6 @@
 package booking
 
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.TestInstance
 import java.time.Duration
 import java.time.LocalDate
@@ -15,8 +16,14 @@ private val DAY: LocalDate = LocalDate.of(2030, 1, 8)
 class FreeTimesCacheEvictionTest {
     private val db = TestDb.create()
     private val f = Fixture(db)
-    private val cache = FreeTimesCache()
+    private var cache = FreeTimesCache()
     private var loads = 0
+
+    @BeforeEach
+    fun fresh() {
+        cache = FreeTimesCache()
+        loads = 0
+    }
 
     private fun load() = cache.day(f.branchId, 1, DAY) {
         loads++
