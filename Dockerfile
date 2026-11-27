@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # One image for the API and the outbox worker; Compose picks the main class with `command:`.
 # ---- OTel agent (pinned) ----
 FROM eclipse-temurin:21-jdk-noble AS agent
@@ -10,7 +11,9 @@ COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
 COPY api-model api-model
 COPY src src
-RUN ./gradlew installDist --no-daemon -x test
+# The GitHub Packages credentials (gh.user, gh.token) come from a build secret, never from a layer.
+RUN --mount=type=secret,id=gradle_props,target=/root/.gradle/gradle.properties,required=true \
+    ./gradlew installDist --no-daemon -x test
 
 # ---- Runtime (same JDK image: one image fewer to provide; wget from busybox-free noble is replaced by bash /dev/tcp) ----
 FROM eclipse-temurin:21-jdk-noble AS runtime

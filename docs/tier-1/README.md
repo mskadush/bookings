@@ -4,7 +4,7 @@ Tier 1 is the single-region baseline of the branch booking system: one bank, 50 
 outbox mail worker (x2) on one Postgres cluster (Patroni with a synchronous standby, three etcd nodes), two Vue front ends
 (customer, staff), a mock OIDC IdP, WireMock standing in for SendGrid, and Prometheus, Loki, Tempo and Grafana. There is no
 cache. Correctness rests on Postgres constraints and one branch-row lock. The whole stack comes up with
-`docker compose up -d --build --wait` (`compose.yaml:1`); `scripts/` holds the load and failure scenarios.
+`docker compose up -d --build --wait` (`compose.yaml:1`; the image build reads GitHub Packages credentials, `gh.user` and `gh.token`, from `~/.gradle/gradle.properties` as a build secret); `scripts/` holds the load and failure scenarios.
 
 | File | Content |
 |---|---|

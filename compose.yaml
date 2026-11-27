@@ -21,7 +21,7 @@ x-pgenv: &pgenv
         synchronous_mode_strict: false
 x-app: &app
   <<: *base
-  build: .
+  build: { context: ., secrets: [gradle_props] }
   image: booking-app:tier-1
 x-appenv: &appenv
   DB_URL: ${DB_URL}
@@ -294,3 +294,7 @@ volumes:
   prometheus-data:
   loki-data:
   tempo-data:
+
+secrets:
+  gradle_props:
+    file: ${HOME}/.gradle/gradle.properties
