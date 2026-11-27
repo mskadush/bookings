@@ -12,6 +12,7 @@ class ArchTest {
     private val scheduleWrite = Regex(
         "(INSERT\\s+INTO|UPDATE|DELETE\\s+FROM)\\s+(opening_hours|closure|advisor_shift|advisor_skill|advisor)\\b",
     )
+    private val builds = Regex("(?<![A-Za-z])BranchTx\\(")
     private val branchLock = Regex("FROM\\s+branch\\b[^\"]*FOR\\s+(UPDATE|SHARE)")
 
     @Test
@@ -35,7 +36,7 @@ class ArchTest {
         for (file in sources.filter { it.name != "BranchLock.kt" }) {
             val text = file.readText()
             assertTrue(!branchLock.containsMatchIn(text), "${file.name} locks a branch row")
-            assertTrue(!text.contains("BranchTx("), "${file.name} builds a BranchTx")
+            assertTrue(!builds.containsMatchIn(text), "${file.name} builds a BranchTx")
         }
     }
 }

@@ -9,6 +9,9 @@ import java.time.ZoneId
 private const val STEP_MINUTES = 30L
 private val STEP: Duration = Duration.ofMinutes(STEP_MINUTES)
 
+/** A shift is working time; leave is time off inside it. */
+enum class ShiftKind { SHIFT, LEAVE }
+
 /** A half-open time range: start included, end excluded. */
 data class Span(val start: Instant, val end: Instant) {
     init {
@@ -89,3 +92,7 @@ fun DayData.freeStarts(duration: Duration, now: Instant): List<Instant> {
 /** The [n] times closest to [to], earliest first. */
 fun List<Instant>.nearest(to: Instant, n: Int): List<Instant> =
     sortedBy { Duration.between(to, it).abs() }.take(n).sorted()
+
+/** The day without bookings: the exclusion constraint, not a read, decides who is free. */
+internal fun DayData.ignoringBookings() = copy(advisors = advisors.map { it.copy(booked = emptyList()) })
+

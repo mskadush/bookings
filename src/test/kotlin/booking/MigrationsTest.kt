@@ -25,7 +25,7 @@ class MigrationsTest {
     fun `seed and rerun are applied once`() {
         assertEquals(50, db.count("SELECT count(*) FROM branch WHERE name LIKE 'Branch %'"))
         db.migrate()
-        assertEquals(2, db.count("SELECT count(*) FROM schema_migration"))
+        assertEquals(3, db.count("SELECT count(*) FROM schema_migration"))
     }
 
     @Test

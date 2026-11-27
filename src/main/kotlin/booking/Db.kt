@@ -10,7 +10,7 @@ import java.time.ZoneOffset
 import javax.sql.DataSource
 
 /** Pooled Postgres access. Every call borrows a connection and returns it. */
-class Db(val ds: DataSource) {
+class Db(val ds: DataSource, val cfg: DbConfig) {
     /** Runs [block] in one transaction: commit on return, rollback on any throw. */
     fun <T> tx(block: (Connection) -> T): T = ds.connection.use { c ->
         c.autoCommit = false
@@ -39,6 +39,7 @@ fun connect(cfg: DbConfig): Db = Db(
             maximumPoolSize = cfg.poolSize
         },
     ),
+    cfg,
 )
 
 // Every JDBC parameter type we bind (numbers, text, booleans, dates) is Comparable.
