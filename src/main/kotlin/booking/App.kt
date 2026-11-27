@@ -34,22 +34,29 @@ fun ApplicationCall.long(name: String): Long =
 fun ApplicationCall.day(): LocalDate = LocalDate.parse(parameters["day"].orEmpty())
 
 /** The whole API. Auth providers and the clock come from the caller so tests can fix them. */
-fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth: AuthSetup) {
+fun Application.module(
+    db: Db,
+    clock: Clock,
+    customerAuth: AuthSetup,
+    staffAuth: AuthSetup,
+    tier3: Tier3? = null,
+) {
     install(ContentNegotiation) { json() }
     install(StatusPages) {
         exception<ApiError> { call, e -> call.respondError(e) }
         exception<IllegalArgumentException> { call, _ -> call.respondBad() }
         exception<DateTimeException> { call, _ -> call.respondBad() }
     }
-    installAuth(customerAuth, staffAuth)
-    val events = BranchEvents(db.cfg)
+    installAuth(customerAuth, staffAuth, tier3?.tenants)
+    val events: EventSource = tier3?.events ?: BranchEvents(db.cfg)
     monitor.subscribe(ApplicationStopped) { events.close() }
     routing {
         get("/healthz") { call.respondText("ok") }
         authenticate("customer") {
-            pickerRoutes(db, clock)
-            confirmRoute(db, clock)
+            pickerRoutes(db, clock, tier3?.cache ?: FreeTimesCache.NONE)
+            confirmRoute(db, clock, tier3?.room ?: ConfirmGate.OPEN)
             customerChangeRoutes(db, clock)
+            tier3?.let { waitingRoomRoutes(db, clock, it.room) }
         }
         authenticate("staff") {
             staffMeRoute(db, clock)

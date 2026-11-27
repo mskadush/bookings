@@ -139,10 +139,11 @@ private fun BranchTx.tryInsert(
 }
 
 /** `POST /bookings`: a replayed confirm answers 201 with the original booking. */
-fun Route.confirmRoute(db: Db, clock: Clock) {
+fun Route.confirmRoute(db: Db, clock: Clock, gate: ConfirmGate = ConfirmGate.OPEN) {
     post("/bookings") {
         val who = call.caller()
         val req = call.receive<ConfirmRequest>()
-        call.respond(HttpStatusCode.Created, blocking { db.confirm(clock, who, req) })
+        gate.before(req.branchId)
+        call.respond(HttpStatusCode.Created, gate.observe(req.branchId) { blocking { db.confirm(clock, who, req) } })
     }
 }

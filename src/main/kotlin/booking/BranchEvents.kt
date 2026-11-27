@@ -26,7 +26,7 @@ private val LOG = System.getLogger("booking.events")
  * The connection is opened outside the pool, from the same (multi-host, primary-only) URL, and is reopened
  * after any failure. Every reopen sends a RESYNC event to all streams: NOTIFY is not durable, so clients refetch.
  */
-class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
+class BranchEvents(private val cfg: DbConfig) : EventSource {
     private val flows = ConcurrentHashMap<Long, MutableSharedFlow<String>>()
 
     @Volatile private var running = true
@@ -40,7 +40,7 @@ class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
     }
 
     /** The payloads of one branch: NOTIFY payloads, and RESYNC after a reconnect. */
-    fun events(branchId: Long): Flow<String> = flow(branchId).asSharedFlow()
+    override fun events(branchId: Long): Flow<String> = flow(branchId).asSharedFlow()
 
     override fun close() {
         running = false

@@ -55,7 +55,7 @@ private suspend fun ApplicationCall.staffActor(db: Db, clock: Clock, bookingId: 
     Actor("staff:${staffFor(db, clock, blocking { db.branchOf(bookingId) }).subject}")
 
 /** Staff routes for bookings and the live calendar. */
-fun Route.staffBookingRoutes(db: Db, clock: Clock, events: BranchEvents) {
+fun Route.staffBookingRoutes(db: Db, clock: Clock, events: EventSource) {
     post("/staff/bookings/{id}/cancel") {
         val id = call.long("id")
         val actor = call.staffActor(db, clock, id)

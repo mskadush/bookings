@@ -1,5 +1,6 @@
-# Tier 1 stack. Bring up: docker compose up -d --build --wait
-name: booking
+# Tier 3 regional stack: one full stack per country. Run once per region, as its own compose project:
+#   scripts/up.sh   (docker compose -p booking-$REGION --env-file .env --env-file infra/regions/$REGION.env up ...)
+# The edge (compose.edge.yaml) must be up first: it owns the shared network.
 x-base: &base
   restart: "no"
 x-spilo: &spilo ghcr.io/zalando/spilo-17:4.0-p2
@@ -19,10 +20,17 @@ x-pgenv: &pgenv
         retry_timeout: 5
         synchronous_mode: true
         synchronous_mode_strict: false
+x-sentinel: &sentinel
+  <<: *base
+  image: redis:7.4.2
+  # A sentinel rewrites its own config file, so it starts from a copy. Two of three must agree to fail over.
+  entrypoint: ["sh", "-c", "printf 'port 26379\\nsentinel resolve-hostnames yes\\nsentinel announce-hostnames yes\\nsentinel monitor booking redis-1 6379 2\\nsentinel down-after-milliseconds booking 3000\\nsentinel failover-timeout booking 10000\\nsentinel parallel-syncs booking 1\\n' > /tmp/sentinel.conf && exec redis-server /tmp/sentinel.conf --sentinel"]
+  healthcheck: { test: ["CMD", "redis-cli", "-p", "26379", "ping"], interval: 3s, timeout: 2s, retries: 10 }
 x-app: &app
   <<: *base
   build: .
-  image: booking-app:tier-1
+  image: booking-app:tier-3
+x-appmounts: &appmounts ["./infra/edge/directory.json:/etc/booking/directory.json:ro"]
 x-appenv: &appenv
   DB_URL: ${DB_URL}
   DB_USER: ${DB_USER}
@@ -34,8 +42,13 @@ x-appenv: &appenv
   STAFF_ISSUER: ${STAFF_ISSUER}
   STAFF_JWKS_URL: ${STAFF_JWKS_URL}
   SENDGRID_URL: http://wiremock:8080
-  SENDGRID_API_KEY: test
-  MAIL_FROM: booking@bank.test
+  SENDGRID_API_KEY: ${SENDGRID_API_KEY}
+  MAIL_FROM: ${MAIL_FROM}
+  REGION: ${REGION}
+  DIRECTORY_FILE: /etc/booking/directory.json
+  REDIS_SENTINELS: sentinel-1:26379,sentinel-2:26379,sentinel-3:26379
+  REDIS_MASTER: booking
+  HOLD_SECONDS: "180"
   OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
   OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://prometheus:9090/api/v1/otlp/v1/metrics
@@ -43,6 +56,31 @@ x-appenv: &appenv
   OTEL_METRIC_EXPORT_INTERVAL: "10000"
   OTEL_LOGS_EXPORTER: otlp
 services:
+  redis-1:
+    <<: *base
+    image: redis:7.4.2
+    hostname: redis-1
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory-policy", "volatile-lru", "--replica-announce-ip", "redis-1"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, timeout: 2s, retries: 10 }
+  redis-2:
+    <<: *base
+    image: redis:7.4.2
+    hostname: redis-2
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory-policy", "volatile-lru", "--replica-announce-ip", "redis-2", "--replicaof", "redis-1", "6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, timeout: 2s, retries: 10 }
+    depends_on: { redis-1: { condition: service_healthy } }
+  sentinel-1:
+    <<: *sentinel
+    hostname: sentinel-1
+    depends_on: { redis-1: { condition: service_healthy }, redis-2: { condition: service_healthy } }
+  sentinel-2:
+    <<: *sentinel
+    hostname: sentinel-2
+    depends_on: { redis-1: { condition: service_healthy }, redis-2: { condition: service_healthy } }
+  sentinel-3:
+    <<: *sentinel
+    hostname: sentinel-3
+    depends_on: { redis-1: { condition: service_healthy }, redis-2: { condition: service_healthy } }
   traefik:
     <<: *base
     image: traefik:v3.3.5
@@ -54,7 +92,14 @@ services:
       - --metrics.prometheus=true
       - --metrics.prometheus.entrypoint=metrics
       - --ping=true
-    ports: ["8000:80"]
+      - --providers.docker.network=booking-${REGION}_default
+      - --providers.docker.constraints=Label(`com.docker.compose.project`,`booking-${REGION}`)
+    ports: ["${TRAEFIK_PORT}:80"]
+    networks:
+      default:
+        aliases: [traefik]
+      edge:
+        aliases: ["traefik-${REGION}"]
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
     healthcheck: { test: ["CMD", "traefik", "healthcheck", "--ping"], interval: 5s, timeout: 3s, retries: 5 }
   etcd1:
@@ -89,7 +134,7 @@ services:
     image: *spilo
     hostname: pg1
     environment: *pgenv
-    ports: ["5433:5432", "8008:8008"]
+    ports: ["${PG1_PORT}:5432", "${PG1_API_PORT}:8008"]
     volumes: ["pg1-data:/home/postgres/pgdata"]
     depends_on:
       etcd1: { condition: service_healthy }
@@ -101,7 +146,7 @@ services:
     image: *spilo
     hostname: pg2
     environment: *pgenv
-    ports: ["5434:5432", "8009:8008"]
+    ports: ["${PG2_PORT}:5432", "${PG2_API_PORT}:8008"]
     volumes: ["pg2-data:/home/postgres/pgdata"]
     depends_on:
       etcd1: { condition: service_healthy }
@@ -122,30 +167,16 @@ services:
     depends_on:
       pg1: { condition: service_healthy }
       pg2: { condition: service_healthy }
-  mock-idp:
-    <<: *base
-    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
-    environment:
-      SERVER_PORT: "8080"
-      JSON_CONFIG_PATH: /config/config.json
-    volumes: ["./infra/mock-idp/config.json:/config/config.json:ro"]
-    ports: ["8081:8080"]
-    # Browsers reach the IdP as idp.localhost:8000, so tokens carry that issuer (see .env).
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.idp.rule: Host(`idp.localhost`)
-      traefik.http.routers.idp.entrypoints: web
-      traefik.http.routers.idp.middlewares: cors
-      traefik.http.services.idp.loadbalancer.server.port: "8080"
-    healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/customer/.well-known/openid-configuration || curl -sf http://127.0.0.1:8080/customer/.well-known/openid-configuration"], interval: 5s, timeout: 3s, retries: 10, start_period: 10s }
   wiremock:
     <<: *base
     image: wiremock/wiremock:3.10.0
     volumes: ["./infra/wiremock/mappings:/home/wiremock/mappings:ro"]
-    ports: ["8089:8080"]
+    ports: ["${WIREMOCK_PORT}:8080"]
     healthcheck: { test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/__admin/health"], interval: 5s, timeout: 3s, retries: 10 }
   api1:
     <<: *app
+    volumes: *appmounts
+    networks: [default, edge]
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-api
@@ -163,9 +194,11 @@ services:
       traefik.http.services.api.loadbalancer.healthcheck.interval: 2s
       traefik.http.services.api.loadbalancer.healthcheck.timeout: 1s
     healthcheck: { test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.0\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"], interval: 5s, timeout: 3s, retries: 10, start_period: 30s }
-    depends_on: { db-init: { condition: service_completed_successfully }, mock-idp: { condition: service_healthy } }
+    depends_on: { db-init: { condition: service_completed_successfully }, sentinel-3: { condition: service_healthy } }
   api2:
     <<: *app
+    volumes: *appmounts
+    networks: [default, edge]
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-api
@@ -183,71 +216,25 @@ services:
       traefik.http.services.api.loadbalancer.healthcheck.interval: 2s
       traefik.http.services.api.loadbalancer.healthcheck.timeout: 1s
     healthcheck: { test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.0\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"], interval: 5s, timeout: 3s, retries: 10, start_period: 30s }
-    depends_on: { db-init: { condition: service_completed_successfully }, mock-idp: { condition: service_healthy } }
+    depends_on: { db-init: { condition: service_completed_successfully }, sentinel-3: { condition: service_healthy } }
   outbox1:
     <<: *app
+    volumes: *appmounts
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
     command: ["booking.outbox.OutboxMainKt"]
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
-    depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
+    depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy }, sentinel-3: { condition: service_healthy } }
   outbox2:
     <<: *app
+    volumes: *appmounts
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
     command: ["booking.outbox.OutboxMainKt"]
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
-    depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
-  web-customer-1:
-    <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer } }
-    image: booking-web-customer:tier-1
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.web-customer.rule: Host(`customer.localhost`)
-      traefik.http.routers.web-customer.entrypoints: web
-      traefik.http.services.web-customer.loadbalancer.server.port: "80"
-      traefik.http.services.web-customer.loadbalancer.healthcheck.path: /
-      traefik.http.services.web-customer.loadbalancer.healthcheck.interval: 5s
-    healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
-  web-customer-2:
-    <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer } }
-    image: booking-web-customer:tier-1
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.web-customer.rule: Host(`customer.localhost`)
-      traefik.http.routers.web-customer.entrypoints: web
-      traefik.http.services.web-customer.loadbalancer.server.port: "80"
-      traefik.http.services.web-customer.loadbalancer.healthcheck.path: /
-      traefik.http.services.web-customer.loadbalancer.healthcheck.interval: 5s
-    healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
-  web-staff-1:
-    <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff } }
-    image: booking-web-staff:tier-1
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.web-staff.rule: Host(`staff.localhost`)
-      traefik.http.routers.web-staff.entrypoints: web
-      traefik.http.services.web-staff.loadbalancer.server.port: "80"
-      traefik.http.services.web-staff.loadbalancer.healthcheck.path: /
-      traefik.http.services.web-staff.loadbalancer.healthcheck.interval: 5s
-    healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
-  web-staff-2:
-    <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff } }
-    image: booking-web-staff:tier-1
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.web-staff.rule: Host(`staff.localhost`)
-      traefik.http.routers.web-staff.entrypoints: web
-      traefik.http.services.web-staff.loadbalancer.server.port: "80"
-      traefik.http.services.web-staff.loadbalancer.healthcheck.path: /
-      traefik.http.services.web-staff.loadbalancer.healthcheck.interval: 5s
-    healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
+    depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy }, sentinel-3: { condition: service_healthy } }
   prometheus:
     <<: *base
     image: prom/prometheus:v3.1.0
@@ -261,7 +248,11 @@ services:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
-    ports: ["9090:9090"]
+    ports: ["${PROMETHEUS_PORT}:9090"]
+    networks:
+      default:
+      edge:
+        aliases: ["prometheus-${REGION}"]
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy"], interval: 5s, timeout: 3s, retries: 10 }
   loki:
     <<: *base
@@ -269,7 +260,11 @@ services:
     user: root
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes: ["./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro", "loki-data:/loki"]
-    ports: ["3100:3100"]
+    ports: ["${LOKI_PORT}:3100"]
+    networks:
+      default:
+      edge:
+        aliases: ["loki-${REGION}"]
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3100/ready"], interval: 5s, timeout: 3s, retries: 20, start_period: 20s }
   tempo:
     <<: *base
@@ -277,18 +272,16 @@ services:
     user: root
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes: ["./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro", "tempo-data:/var/tempo"]
-    ports: ["3200:3200"]
+    ports: ["${TEMPO_PORT}:3200"]
+    networks:
+      default:
+      edge:
+        aliases: ["tempo-${REGION}"]
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3200/ready"], interval: 5s, timeout: 3s, retries: 20, start_period: 20s }
-  grafana:
-    <<: *base
-    image: grafana/grafana:11.4.0
-    environment:
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
-    volumes: ["./infra/grafana/provisioning:/etc/grafana/provisioning:ro"]
-    ports: ["3000:3000"]
-    depends_on: [prometheus, loki, tempo]
-    healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health"], interval: 5s, timeout: 3s, retries: 10 }
+networks:
+  edge:
+    name: booking-edge
+    external: true
 volumes:
   pg1-data:
   pg2-data:

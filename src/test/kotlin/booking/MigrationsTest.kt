@@ -25,7 +25,8 @@ class MigrationsTest {
     fun `seed and rerun are applied once`() {
         assertEquals(50, db.count("SELECT count(*) FROM branch WHERE name LIKE 'Branch %'"))
         db.migrate()
-        assertEquals(3, db.count("SELECT count(*) FROM schema_migration"))
+        val files = checkNotNull(javaClass.getResource("/db/migration")).let { java.io.File(it.toURI()).list()!!.size }
+        assertEquals(files, db.count("SELECT count(*) FROM schema_migration"))
     }
 
     @Test

@@ -1,9 +1,9 @@
+# Global Grafana: reads each region's Prometheus, Loki and Tempo over the edge network. Metrics and logs carry IDs only.
 apiVersion: 1
 datasources:
-  - { name: Prometheus, uid: prometheus, type: prometheus, url: "http://prometheus:9090", isDefault: true }
-  - { name: Loki, uid: loki, type: loki, url: "http://loki:3100" }
-  - name: Tempo
-    uid: tempo
-    type: tempo
-    url: http://tempo:3200
-    jsonData: { tracesToLogsV2: { datasourceUid: loki } }
+  - { name: Prometheus uk, uid: prometheus-uk, type: prometheus, url: "http://prometheus-uk:9090", isDefault: true }
+  - { name: Prometheus de, uid: prometheus-de, type: prometheus, url: "http://prometheus-de:9090" }
+  - { name: Loki uk, uid: loki-uk, type: loki, url: "http://loki-uk:3100" }
+  - { name: Loki de, uid: loki-de, type: loki, url: "http://loki-de:3100" }
+  - { name: Tempo uk, uid: tempo-uk, type: tempo, url: "http://tempo-uk:3200", jsonData: { tracesToLogsV2: { datasourceUid: loki-uk } } }
+  - { name: Tempo de, uid: tempo-de, type: tempo, url: "http://tempo-de:3200", jsonData: { tracesToLogsV2: { datasourceUid: loki-de } } }

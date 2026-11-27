@@ -9,8 +9,11 @@ import java.time.Instant
 import java.time.ZoneOffset
 import javax.sql.DataSource
 
+/** Told, after a branch transaction commits, which branch changed and the event payloads it wrote. */
+typealias AfterCommit = (branchId: Long, payloads: List<String>) -> Unit
+
 /** Pooled Postgres access. Every call borrows a connection and returns it. */
-class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
+class Db(val ds: DataSource, val cfg: DbConfig, val afterCommit: AfterCommit = { _, _ -> }) : AutoCloseable {
     /** Closes the pool. */
     override fun close() = (ds as? AutoCloseable)?.close() ?: Unit
 
@@ -33,7 +36,7 @@ class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
 }
 
 /** A pool beats the bare driver: a connection per request would pay login every time. */
-fun connect(cfg: DbConfig): Db = Db(
+fun connect(cfg: DbConfig, afterCommit: AfterCommit = { _, _ -> }): Db = Db(
     HikariDataSource(
         HikariConfig().apply {
             jdbcUrl = cfg.url
@@ -43,6 +46,7 @@ fun connect(cfg: DbConfig): Db = Db(
         },
     ),
     cfg,
+    afterCommit,
 )
 
 // Every JDBC parameter type we bind (numbers, text, booleans, dates) is Comparable.

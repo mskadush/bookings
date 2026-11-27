@@ -23,16 +23,19 @@ fun jwks(issuer: String, url: String): AuthSetup = {
     verifier(JwkProviderBuilder(URI(url).toURL()).build(), issuer)
 }
 
-/** Two providers: bank customers and Entra staff. Branch-level staff checks are plan item W7. */
-fun Application.installAuth(customer: AuthSetup, staff: AuthSetup) {
+/**
+ * Two providers: bank customers and Entra staff. Branch-level staff checks are plan item W7.
+ * With [tenants], a token whose tenant is not homed in this region is not authenticated.
+ */
+fun Application.installAuth(customer: AuthSetup, staff: AuthSetup, tenants: TenantGuard? = null) {
     install(Authentication) {
         jwt("customer") {
             customer()
-            validate { JWTPrincipal(it.payload) }
+            validate { c -> JWTPrincipal(c.payload).takeIf { tenants?.accepts(c.payload, CUSTOMER_TENANT) != false } }
         }
         jwt("staff") {
             staff()
-            validate { JWTPrincipal(it.payload) }
+            validate { c -> JWTPrincipal(c.payload).takeIf { tenants?.accepts(c.payload, STAFF_TENANT) != false } }
         }
     }
 }

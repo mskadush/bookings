@@ -1,11 +1,23 @@
-# Shared helpers. Needs: bash, curl, oha, psql. Stack from compose.yaml on this host.
+# Shared helpers. Needs: bash, curl, oha, psql. Stacks from compose.edge.yaml and compose.yaml (one per region) on this host.
+# REGION (default uk) picks the regional stack the helpers talk to; BANK (default bank-<region>) picks the token tenant.
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(dirname "$HERE")
+REGION=${REGION:-uk}
+BANK=${BANK:-bank-$REGION}
+rv() { grep -E "^$1=" "$ROOT/infra/regions/$REGION.env" | cut -d= -f2-; }
 BASE=${BASE:-http://127.0.0.1:8000}
 API_HOST=${API_HOST:-api.localhost}
 IDP=${IDP:-http://127.0.0.1:8081}
-WM=${WM:-http://127.0.0.1:8089}
-PGCONN=${PGCONN:-host=127.0.0.1,127.0.0.1 port=5433,5434 user=postgres dbname=booking password=${PG_PASSWORD:-booking-local} target_session_attrs=read-write connect_timeout=3}
-HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ROOT=$(dirname "$HERE")
+WM=${WM:-http://127.0.0.1:$(rv WIREMOCK_PORT)}
+PGCONN=${PGCONN:-host=127.0.0.1,127.0.0.1 port=$(rv PG1_PORT),$(rv PG2_PORT) user=postgres dbname=booking password=${PG_PASSWORD:-booking-local} target_session_attrs=read-write connect_timeout=3}
+# rc ARGS -> docker compose for this region's project
+rc() { docker compose -p "booking-$REGION" -f "$ROOT/compose.yaml" --env-file "$ROOT/.env" --env-file "$ROOT/infra/regions/$REGION.env" "$@"; }
+# idp_issuer KIND -> mock-idp issuer id of this bank (customer, staff; customer-de, staff-de)
+idp_issuer() { case $BANK in bank-de) echo "$1-de" ;; *) echo "$1" ;; esac; }
+# api METHOD PATH TOKEN [BODY] -> prints "STATUS BODY" through the edge
+api() { local m=$1 p=$2 t=$3 b=${4:-}; if [ -n "$b" ]; then
+    curl -s -o - -w ' %{http_code}' -X "$m" -H "Host: $API_HOST" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' -d "$b" "$BASE$p"
+  else curl -s -o - -w ' %{http_code}' -X "$m" -H "Host: $API_HOST" -H "Authorization: Bearer $t" "$BASE$p"; fi; }
 WORK=${WORK:-$(mktemp -d)}
 RUN=${RUN:-$(date +%s)}
 

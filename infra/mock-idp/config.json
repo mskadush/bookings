@@ -6,16 +6,80 @@
       "issuerId": "customer",
       "tokenExpiry": 3600,
       "requestMappings": [
-        { "requestParam": "grant_type", "match": "*",
-          "claims": { "sub": "${clientId}", "email": "${clientId}@example.test", "aud": ["booking"] } }
+        {
+          "requestParam": "grant_type",
+          "match": "*",
+          "claims": {
+            "sub": "${clientId}",
+            "email": "${clientId}@example.test",
+            "aud": [
+              "booking"
+            ],
+            "tenant": "bank-uk"
+          }
+        }
       ]
     },
     {
       "issuerId": "staff",
       "tokenExpiry": 3600,
       "requestMappings": [
-        { "requestParam": "grant_type", "match": "*",
-          "claims": { "sub": "${clientId}", "email": "${clientId}@bank.test", "roles": ["staff", "manager"], "aud": ["booking"] } }
+        {
+          "requestParam": "grant_type",
+          "match": "*",
+          "claims": {
+            "sub": "${clientId}",
+            "email": "${clientId}@bank.test",
+            "roles": [
+              "staff",
+              "manager"
+            ],
+            "aud": [
+              "booking"
+            ],
+            "tid": "bank-uk"
+          }
+        }
+      ]
+    },
+    {
+      "issuerId": "customer-de",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "grant_type",
+          "match": "*",
+          "claims": {
+            "sub": "${clientId}",
+            "email": "${clientId}@example.test",
+            "aud": [
+              "booking"
+            ],
+            "tenant": "bank-de"
+          }
+        }
+      ]
+    },
+    {
+      "issuerId": "staff-de",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "grant_type",
+          "match": "*",
+          "claims": {
+            "sub": "${clientId}",
+            "email": "${clientId}@bank.test",
+            "roles": [
+              "staff",
+              "manager"
+            ],
+            "aud": [
+              "booking"
+            ],
+            "tid": "bank-de"
+          }
+        }
       ]
     }
   ]
