@@ -1,6 +1,6 @@
 # Plan 004: Tier 1 on the finist-agent architecture
 
-**Created**: 2026-11-27
+**Created**: 2026-11-27 (rebased onto `experiment/tier-1` c41ec5a: models already split into `booking/models`)
 **Supersedes**: none (extends 001-tier-1; behaviour of the confirm transaction, outbox and failover is unchanged)
 **Status**: plan only. No code is written. Held work until the code is done and landed as one commit on `review`.
 
@@ -83,11 +83,11 @@ modules/booking/
     BranchEventsService.kt           per-branch event flows for SSE; no JDBC
     MailDeliveryService.kt           claim, send, mark, backoff, prune                                 (was outbox/Outbox.kt worker)
     BookingErrors.kt                 factories: slotTaken(nearby), notFound("booking"), notConfirmed ...
-    models/Slots.kt                  Span, Hours, AdvisorDay, Rules, DayData, ShiftKind                (from FreeTimes.kt)
-    models/Booking.kt                Booking (was BookingView), BookingStatus
-    models/Catalog.kt                BranchInfo, AppointmentType, BranchSummary
-    models/ScheduleModels.kt         Closure, AdvisorSummary, Shift                                    (was *View in ScheduleRoutes.kt)
-    models/Staff.kt                  Staff, Assignment, StaffRole
+    models/                          one class per file, as already split in booking/models (commit 5077a7a):
+      Span, Hours, Rules, AdvisorDay, DayData, BranchInfo, ShiftKind, Target   pure slot types (Target from `internal class Target`)
+      Booking (was BookingView), AppointmentType, BranchSummary, Assignment, Staff   returned as-is, stay @Serializable (Q12)
+      Advisor (was AdvisorView), Closure (was ClosureView), Shift (was ShiftView)    renamed, drop the View suffix
+      BookingStatus                      new enum for the status strings
     models/BookingEvent.kt           sealed interface
     models/BookingConfirmedEvent.kt, BookingCancelledEvent.kt, BookingRescheduledEvent.kt,
            BookingAdvisorChangedEvent.kt, BookingStatusChangedEvent.kt   one data class per file
@@ -99,7 +99,7 @@ modules/booking/
     http/StaffRoutes.kt              GET /staff/me                                                     (was StaffAccess.kt route)
     http/ScheduleRoutes.kt           manager writes and reads                                          (was ScheduleRoutes.kt)
     http/Policies.kt                 CustomerSignedIn, StaffSignedIn, CanViewBranch, CanChangeBooking, CanManageSchedule
-    http/models/                     BookingDtos.kt, ScheduleDtos.kt, PickerDtos.kt, StaffDtos.kt     (bodies and responses)
+    http/models/                     one body per file: ConfirmRequest, RescheduleBody, StatusBody, VersionBody, ActiveBody, HoursBody, SpanBody, IdBody, FreeTimesResponse
     listener/BookingListener.kt      ONE listener: onBranchNotify, onOutboxTick
   outbound/
     persistence/BranchLock.kt        ReadTx, BranchTx, LockMode, BranchLock (the only lock + builder)  (was BranchLock.kt)
@@ -108,7 +108,7 @@ modules/booking/
     persistence/BookingRepository.kt insert, lockRow, setStatus, tryUpdate, nearby, customer lock    (Confirm.kt + Change.kt queries)
     persistence/StaffAccessRepository.kt  assignments                                                (was StaffAccess.kt queries)
     persistence/OutboxRepository.kt  insert, claim FOR UPDATE SKIP LOCKED, mark, prune; AuditRepository.kt insert
-    persistence/models/ScheduleTables.kt, BookingTables.kt           Exposed objects                 (was Tables.kt, split by owner)
+    persistence/models/ScheduleTables.kt, BookingTables.kt, BookingRow.kt   Exposed objects; BookingRow is Row (uses Op, Bookings)
     events/BookingEventPublisher.kt  the only writer of outbox + audit + NOTIFY, inside BranchTx     (was BranchTx.record)
     events/BranchNotificationSource.kt  LISTEN connection, reconnect, RESYNC                         (was BranchEvents.kt)
     sendgrid/SendGridClient.kt, SendGridProperties.kt                                                (was outbox/Outbox.kt send/body, MailConfig)
@@ -132,14 +132,23 @@ Every current file, one line each:
 | `Tables.kt` | `outbound/persistence/models/ScheduleTables.kt` (Banks, Branches, OpeningHours, Closures, Advisors, AdvisorSkills, AdvisorShifts, AppointmentTypes) and `BookingTables.kt` (Customers, StaffAssignments, Bookings, Outbox, Audit) |
 | `BranchLock.kt` | `outbound/persistence/BranchLock.kt`; `record` to `outbound/events/BookingEventPublisher.kt` |
 | `Schedule.kt` | `outbound/persistence/ScheduleRepository.kt` (SQL) + `domain/ScheduleService.kt` (the advisor-in-branch rule, reconcile call) |
-| `ScheduleRoutes.kt` | `inbound/http/ScheduleRoutes.kt` + `inbound/http/models/ScheduleDtos.kt`; view classes to `domain/models/ScheduleModels.kt`; the reads to `ScheduleService` + `ScheduleRepository` |
-| `Availability.kt` | `domain/AvailabilityService.kt`, `outbound/persistence/AvailabilityRepository.kt`, `inbound/http/PickerRoutes.kt`, `domain/models/Catalog.kt`, `inbound/http/models/PickerDtos.kt` |
-| `FreeTimes.kt` | `domain/FreeTimes.kt` (functions) + `domain/models/Slots.kt` (types) |
-| `Confirm.kt` | `domain/BookingConfirmService.kt`, `outbound/persistence/BookingRepository.kt`, `inbound/http/BookingRoutes.kt`, `domain/models/Booking.kt`, `inbound/http/models/BookingDtos.kt`; `conflict()` to `domain/BookingErrors.kt` |
+| `ScheduleRoutes.kt` | `inbound/http/ScheduleRoutes.kt` + the body classes in `inbound/http/models/`; view classes already in `models/` (see rows below); the reads to `ScheduleService` + `ScheduleRepository` |
+| `Availability.kt` | `domain/AvailabilityService.kt`, `outbound/persistence/AvailabilityRepository.kt`, `inbound/http/PickerRoutes.kt` |
+| `FreeTimes.kt` | `domain/FreeTimes.kt` (functions); its types already live in `models/` |
+| `models/Span.kt`, `Hours.kt`, `Rules.kt`, `AdvisorDay.kt`, `DayData.kt`, `BranchInfo.kt`, `ShiftKind.kt` | `domain/models/` (same names; `ZoneId`, `Instant` only, no Exposed) |
+| `models/Target.kt` | `domain/models/Target.kt` (drop `internal`; used by services and repositories) |
+| `models/Row.kt` | `outbound/persistence/models/BookingRow.kt` (it builds `Op<Boolean>` on `Bookings`, so it cannot sit in `domain`) |
+| `models/BookingView.kt`, `AppointmentType.kt`, `BranchSummary.kt`, `Assignment.kt`, `Staff.kt` | `domain/models/` (`BookingView` renamed `Booking`) |
+| `models/AdvisorView.kt`, `ClosureView.kt`, `ShiftView.kt` | `domain/models/Advisor.kt`, `Closure.kt`, `Shift.kt` |
+| `models/ConfirmRequest.kt`, `RescheduleBody.kt`, `StatusBody.kt`, `VersionBody.kt`, `ActiveBody.kt`, `HoursBody.kt`, `SpanBody.kt`, `IdBody.kt` | `inbound/http/models/` (request bodies; `init { require }` added in step 5) |
+| `models/FreeTimesResponse.kt` | `inbound/http/models/FreeTimesResponse.kt` (the one response built for the wire) |
+| `models/Actor.kt` | deleted; the `RequestContext` principal replaces it (`Actor.SYSTEM` becomes `forSystem`) |
+| `models/Caller.kt` | deleted; becomes `Principal.Customer` in `RequestContext` |
+| `Confirm.kt` | `domain/BookingConfirmService.kt`, `outbound/persistence/BookingRepository.kt`, `inbound/http/BookingRoutes.kt`; `conflict()` to `domain/BookingErrors.kt` |
 | `Change.kt` | `domain/BookingChangeService.kt` + `BookingRepository.kt`; `Actor` deleted (the `RequestContext` principal is the actor) |
 | `ChangeRoutes.kt` | `inbound/http/BookingRoutes.kt` (customer) and `StaffBookingRoutes.kt` (staff) |
 | `Reassign.kt` | `domain/ReassignService.kt` + `ScheduleRepository.kt` / `BookingRepository.kt` queries |
-| `StaffAccess.kt` | `domain/StaffAccessService.kt`, `outbound/persistence/StaffAccessRepository.kt`, `inbound/http/Policies.kt`, `inbound/http/StaffRoutes.kt`, `domain/models/Staff.kt` |
+| `StaffAccess.kt` | `domain/StaffAccessService.kt`, `outbound/persistence/StaffAccessRepository.kt`, `inbound/http/Policies.kt`, `inbound/http/StaffRoutes.kt`, `models/Staff.kt` (moved as above) |
 | `BranchEvents.kt` | `outbound/events/BranchNotificationSource.kt` + `domain/BranchEventsService.kt` + the `onBranchNotify` handler in `inbound/listener/BookingListener.kt` |
 | `outbox/Outbox.kt` | `domain/MailDeliveryService.kt`, `outbound/persistence/OutboxRepository.kt`, `outbound/sendgrid/SendGridClient.kt`, `SendGridProperties.kt` |
 | `outbox/OutboxMain.kt` | `OutboxMain.kt` (root); the loop body is `BookingListener.onOutboxTick` |
@@ -225,7 +234,7 @@ step exists. Each step is one commit on the working branch; the review commit sq
 | # | Step | Ends with | Gatekeeper check |
 |---|---|---|---|
 | 1 | **Config.** Add `kotlinx-serialization-hocon`. `ConfigLoader`, `AppConfig` (no defaults), `application*.conf`. `Main` and `OutboxMain` read `AppConfig`; delete `Config.kt`. Env names unchanged, compose untouched. New `ConfigTest`: committed file decodes; a missing key lists itself; an env name overrides. | Both mains start the same. | `gk ... C D test --tests '*ConfigTest*' --tests '*MigrationsTest*' --continue` |
-| 2 | **Move to the target tree, no logic change.** Packages and paths per the table; files that mix layers are split along their existing seams but still use `Db` extension functions. `BranchLock.kt`, `Tables.kt` and the column helpers move whole. Compose `command:` becomes `booking.OutboxMainKt`; Dockerfile `CMD` unchanged. `ArchTest` reads the new file names. | Same behaviour, new paths. | `gk ... C D test --tests '*ArchTest*' --tests '*BranchLockTest*' --tests '*FreeTimesTest*' --continue` |
+| 2 | **Move to the target tree, no logic change.** The model classes already sit one per file in `booking.models` (commit 5077a7a); this step only moves them: `Row` to `outbound/persistence/models`, the bodies and `FreeTimesResponse` to `inbound/http/models`, the rest to `domain/models`, with the renames in the table. Other files move per the table and are split along their existing seams, still using `Db` extension functions. `BranchLock.kt`, `Tables.kt` and the column helpers move whole. Compose `command:` becomes `booking.OutboxMainKt`; Dockerfile `CMD` unchanged. `ArchTest` reads the new file names. | Same behaviour, new paths. | `gk ... C D test --tests '*ArchTest*' --tests '*BranchLockTest*' --tests '*FreeTimesTest*' --continue` |
 | 3 | **Kernel types and the error model.** `ModulithException`, `ErrorMapping`, `ErrorResponse`, `RequestContext`, `Principal`, `PersistenceFault`; `ApiError` deleted; every throw site switched; remap 404/422/FK to 409 and body to `{code,message,...}`; temporary `ApplicationCall.requestContext()` built from the JWT principal; `Actor` and `Caller` removed. Update `RoutesTest`, `AuthTest`, `ConfirmTest`, `ChangeTest`, `ReassignTest`, `SseTest`. Web customer `api.ts` reads `code`; `api.test.ts`. Docs: `routes.md` error table, `auth.md` error column. | One error type, new statuses. | Plumbing: `gk ... C D test --continue` (full). Web: `pnpm` test in `web/customer` and `web/staff` through the gatekeeper, only when `gq --status` shows an empty queue. |
 | 4a | **Schedule + Reassign.** `ReadTx`, `BranchTx` extending it, `BranchLock` runner (`suspend`, IO). `ScheduleRepository` (all schedule SQL), `BookingRepository` queries `Reassign` needs, `ScheduleService`, `ReassignService`, ids as value classes. `ScheduleRoutes` calls the service with `ctx`. `domain` imports no Exposed. | Schedule path layered. | `gk ... C D test --tests '*BranchLockTest*' --tests '*ReassignTest*' --tests '*RoutesTest*' --tests '*ArchTest*' --continue` |
 | 4b | **Confirm + Change + events.** `BookingConfirmService`, `BookingChangeService`, `BookingRepository` (sealed insert result replaces the caught `ExposedSQLException`), `BookingEventPublisher` and the five event classes replace `BranchTx.record`, `OutboxRepository` insert, `AuditRepository`. `Db.confirm/cancel/finish/reschedule` extension functions deleted. | Confirm path layered; outbox + audit + NOTIFY still one transaction. | `gk ... C D test --tests '*ConfirmTest*' --tests '*ChangeTest*' --tests '*ReassignTest*' --tests '*OutboxTest*' --continue` |
@@ -287,6 +296,7 @@ Gradle invocation) when the two land together.
 | Q8 | Retention (C 9a) and the upgrade test (C 14a) do not map. | Reject both now; add a retention row to the roadmap only if the spec states a limit on `customer.email` or `audit`. |
 | Q9 | Reference wants a `what — why` comment per step; the user's `kotlin-conventions` wants non-obvious only, 9-word sentences. | The user's rule wins; use `what — why` where a comment is warranted. |
 | Q10 | Staff on an unknown booking or branch: 404 before 403 today. A policy runs first and cannot tell unknown from unassigned. | 403 `not_assigned` for both; it avoids leaking which ids exist. `booking_not_found` 409 stays for customers on a booking that is not theirs. |
+| Q12 | Response models (`BookingView`, `AdvisorView` ...) are `@Serializable` domain classes returned directly; the reference keeps wire shapes in `inbound/http/models`. | Keep them in `domain/models` with `@Serializable` (kotlinx is not a driver, no mapping layer for identical fields); add a separate response class only where wire and domain differ, as `FreeTimesResponse`. |
 | Q11 | Typed id value classes touch every signature and fixture. | Adopt in step 4 only for `BranchId`, `AdvisorId`, `SkillId`, `BookingId`; leave customer and type ids as `UUID` unless a mix-up shows. |
 
 ## Landing
