@@ -1,6 +1,7 @@
 {
   "name": "customer",
   "private": true,
+  "packageManager": "pnpm@10.11.0",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
