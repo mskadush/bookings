@@ -32,6 +32,7 @@ flowchart LR
 | Component | Service names | Notes |
 |---|---|---|
 | Traefik v3.3.5 | `traefik` | Docker-label routing on `:8000`; hosts `api.`, `customer.`, `staff.`, `idp.localhost`; CORS middleware (`compose.yaml:158`); API health check `/healthz` every 2 s |
+| Docker socket | | Traefik mounts `${DOCKER_SOCK}` (default `/var/run/docker.sock`; `.env` sets rootless `/run/user/1000/docker.sock`). All published ports bind `127.0.0.1` |
 | API | `api1`, `api2` | `booking.MainKt`; migrates at start (advisory lock `Migrate.kt:43`), serves on 8080 |
 | Outbox worker | `outbox1`, `outbox2` | `booking.outbox.OutboxMainKt`; same image as API, `command:` picks the main class |
 | Postgres | `pg1`, `pg2` | `spilo-17`, `synchronous_mode: true`, `synchronous_mode_strict: false`; `db-init` creates database `booking` |

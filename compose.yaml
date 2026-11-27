@@ -54,8 +54,8 @@ services:
       - --metrics.prometheus=true
       - --metrics.prometheus.entrypoint=metrics
       - --ping=true
-    ports: ["8000:80"]
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    ports: ["127.0.0.1:8000:80"]
+    volumes: ["${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro"]
     healthcheck: { test: ["CMD", "traefik", "healthcheck", "--ping"], interval: 5s, timeout: 3s, retries: 5 }
   etcd1:
     <<: *base
@@ -89,7 +89,7 @@ services:
     image: *spilo
     hostname: pg1
     environment: *pgenv
-    ports: ["5433:5432", "8008:8008"]
+    ports: ["127.0.0.1:5433:5432", "127.0.0.1:8008:8008"]
     volumes: ["pg1-data:/home/postgres/pgdata"]
     depends_on:
       etcd1: { condition: service_healthy }
@@ -101,7 +101,7 @@ services:
     image: *spilo
     hostname: pg2
     environment: *pgenv
-    ports: ["5434:5432", "8009:8008"]
+    ports: ["127.0.0.1:5434:5432", "127.0.0.1:8009:8008"]
     volumes: ["pg2-data:/home/postgres/pgdata"]
     depends_on:
       etcd1: { condition: service_healthy }
@@ -129,7 +129,7 @@ services:
       SERVER_PORT: "8080"
       JSON_CONFIG_PATH: /config/config.json
     volumes: ["./infra/mock-idp/config.json:/config/config.json:ro"]
-    ports: ["8081:8080"]
+    ports: ["127.0.0.1:8081:8080"]
     # Browsers reach the IdP as idp.localhost:8000, so tokens carry that issuer (see .env).
     labels:
       traefik.enable: "true"
@@ -142,7 +142,7 @@ services:
     <<: *base
     image: wiremock/wiremock:3.10.0
     volumes: ["./infra/wiremock/mappings:/home/wiremock/mappings:ro"]
-    ports: ["8089:8080"]
+    ports: ["127.0.0.1:8089:8080"]
     healthcheck: { test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/__admin/health"], interval: 5s, timeout: 3s, retries: 10 }
   api1:
     <<: *app
@@ -261,7 +261,7 @@ services:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
-    ports: ["9090:9090"]
+    ports: ["127.0.0.1:9090:9090"]
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy"], interval: 5s, timeout: 3s, retries: 10 }
   loki:
     <<: *base
@@ -269,7 +269,7 @@ services:
     user: root
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes: ["./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro", "loki-data:/loki"]
-    ports: ["3100:3100"]
+    ports: ["127.0.0.1:3100:3100"]
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3100/ready"], interval: 5s, timeout: 3s, retries: 20, start_period: 20s }
   tempo:
     <<: *base
@@ -277,7 +277,7 @@ services:
     user: root
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes: ["./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro", "tempo-data:/var/tempo"]
-    ports: ["3200:3200"]
+    ports: ["127.0.0.1:3200:3200"]
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3200/ready"], interval: 5s, timeout: 3s, retries: 20, start_period: 20s }
   grafana:
     <<: *base
@@ -286,7 +286,7 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
     volumes: ["./infra/grafana/provisioning:/etc/grafana/provisioning:ro"]
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     depends_on: [prometheus, loki, tempo]
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health"], interval: 5s, timeout: 3s, retries: 10 }
 volumes:
