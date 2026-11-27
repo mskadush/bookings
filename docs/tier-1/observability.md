@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-  JVM["API and outbox JVMs + OTel Java agent 2.11.0"] -->|"OTLP http/protobuf traces"| T["Tempo :4318"]
+  JVM["API and outbox JVMs + OTel Java agent 2.34.0"] -->|"OTLP http/protobuf traces"| T["Tempo :4318"]
   JVM -->|"OTLP metrics, every 10 s"| P["Prometheus OTLP receiver"]
   JVM -->|"OTLP logs"| L["Loki /otlp"]
   PG["Patroni :8008/metrics"] -->|"scrape"| P

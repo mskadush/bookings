@@ -2,7 +2,7 @@
 # One image for the API and the outbox worker; Compose picks the main class with `command:`.
 # ---- OTel agent (pinned) ----
 FROM eclipse-temurin:25-jdk-noble AS agent
-ADD --chmod=644 --checksum=sha256:4cff4ab46179260a61fc0d884f3f170cfbd9d2962dd260be2cff31262d0c7618 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.11.0/opentelemetry-javaagent.jar /otel/agent.jar
+ADD --chmod=644 --checksum=sha256:da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar /otel/agent.jar
 
 # ---- Build ----
 FROM eclipse-temurin:25-jdk-noble AS build
