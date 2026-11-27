@@ -25,8 +25,12 @@ private val LOG = System.getLogger("booking.events")
  *
  * The connection is opened outside the pool, from the same (multi-host, primary-only) URL, and is reopened
  * after any failure. Every reopen sends a RESYNC event to all streams: NOTIFY is not durable, so clients refetch.
+ * [onChange] runs after the commit that sent each NOTIFY, with its branch; null after a reconnect (events may be lost).
  */
-class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
+class BranchEvents(
+    private val cfg: DbConfig,
+    private val onChange: (branchId: Long?) -> Unit = {},
+) : AutoCloseable {
     private val flows = ConcurrentHashMap<Long, MutableSharedFlow<String>>()
 
     @Volatile private var running = true
@@ -79,12 +83,16 @@ class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
             val known = HashSet<Long>()
             sync(c, known)
             listening = true
+            onChange(null)
             flows.values.forEach { it.tryEmit(RESYNC) }
             while (running) {
                 val got = pg.getNotifications(POLL_MILLIS)
                 if (got.isNullOrEmpty()) sync(c, known)
                 got?.forEach { n ->
-                    n.name.removePrefix("branch_").toLongOrNull()?.let { flow(it).tryEmit(n.parameter) }
+                    n.name.removePrefix("branch_").toLongOrNull()?.let {
+                        onChange(it)
+                        flow(it).tryEmit(n.parameter)
+                    }
                 }
             }
         }

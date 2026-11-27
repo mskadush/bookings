@@ -106,7 +106,7 @@ fun Connection.loadDay(branchId: Long, skillId: Long, branch: BranchInfo, day: L
 }
 
 /** Picker routes: services, branches by skill, free times of a day. */
-fun Route.pickerRoutes(db: Db, clock: Clock) {
+fun Route.pickerRoutes(db: Db, clock: Clock, cache: FreeTimesCache) {
     get("/types") {
         call.respond(db.reading { c -> c.query("$TYPE_SQL ORDER BY id") { it.type() } })
     }
@@ -126,10 +126,11 @@ fun Route.pickerRoutes(db: Db, clock: Clock) {
         call.respond(
             db.reading { c ->
                 val type = c.appointmentType(typeId)
-                val branch = c.branchInfo(branchId)
-                val data = c.loadDay(branchId, type.skillId, branch, day)
+                val data = cache.day(branchId, type.skillId, day) {
+                    c.loadDay(branchId, type.skillId, c.branchInfo(branchId), day)
+                }
                 val starts = data.freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), clock.instant())
-                FreeTimesResponse(branch.zone.id, starts.map { it.toString() })
+                FreeTimesResponse(data.zone.id, starts.map { it.toString() })
             },
         )
     }

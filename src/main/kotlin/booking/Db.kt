@@ -7,10 +7,14 @@ import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.sql.DataSource
 
 /** Pooled Postgres access. Every call borrows a connection and returns it. */
 class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
+    /** Called with the branch id after each branch transaction commits (see [inBranchTx]). */
+    val onBranchCommit = CopyOnWriteArrayList<(Long) -> Unit>()
+
     /** Closes the pool. */
     override fun close() = (ds as? AutoCloseable)?.close() ?: Unit
 

@@ -18,6 +18,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("org.postgresql:postgresql:42.7.11")
     implementation("com.zaxxer:HikariCP:7.1.0")
+    implementation("com.github.ben-manes.caffeine:caffeine:3.2.0")
+    // Same version as the agent's API (agent 2.11.0 bundles 1.45.0); the agent supplies the SDK at run time.
+    implementation("io.opentelemetry:opentelemetry-api:1.45.0")
     runtimeOnly("org.slf4j:slf4j-jdk14:2.0.17")
 
     testImplementation(kotlin("test"))

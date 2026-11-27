@@ -13,6 +13,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.opentelemetry.api.GlobalOpenTelemetry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.sql.Connection
@@ -42,12 +43,14 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
         exception<DateTimeException> { call, _ -> call.respondBad() }
     }
     installAuth(customerAuth, staffAuth)
-    val events = BranchEvents(db.cfg)
+    val cache = FreeTimesCache().also { it.observe(GlobalOpenTelemetry.getMeter("booking")) }
+    db.onBranchCommit.add(cache::evict)
+    val events = BranchEvents(db.cfg) { branchId -> if (branchId == null) cache.clear() else cache.evict(branchId) }
     monitor.subscribe(ApplicationStopped) { events.close() }
     routing {
         get("/healthz") { call.respondText("ok") }
         authenticate("customer") {
-            pickerRoutes(db, clock)
+            pickerRoutes(db, clock, cache)
             confirmRoute(db, clock)
             customerChangeRoutes(db, clock)
         }
