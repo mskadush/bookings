@@ -1,14 +1,17 @@
-@file:UseSerializers(UuidSerializer::class)
-
 package booking
 
+import booking.models.AppointmentType
+import booking.models.BookingView
+import booking.models.BranchInfo
+import booking.models.Caller
+import booking.models.ConfirmRequest
+import booking.models.DayData
+import booking.models.Span
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,24 +32,6 @@ import java.time.LocalDate
 import java.util.UUID
 
 private const val NEARBY = 5
-
-/** What the customer asks for: the advisor is chosen by the server. */
-@Serializable
-class ConfirmRequest(val branchId: UUID, val typeId: UUID, val start: String)
-
-/** A booking as the API shows it. Times are UTC instants. */
-@Serializable
-data class BookingView(
-    val id: UUID,
-    val branchId: UUID,
-    val advisorId: UUID,
-    val typeId: UUID,
-    val start: String,
-    val end: String,
-    val localDate: String,
-    val status: String,
-    val version: Int,
-)
 
 internal fun ResultRow.booking() = BookingView(
     this[Bookings.id], this[Bookings.branchId], this[Bookings.advisorId], this[Bookings.typeId],

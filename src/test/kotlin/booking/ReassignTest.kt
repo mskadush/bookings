@@ -1,5 +1,9 @@
 package booking
 
+import booking.models.Actor
+import booking.models.ConfirmRequest
+import booking.models.ShiftKind
+import booking.models.Span
 import io.ktor.http.HttpStatusCode
 import java.time.Instant
 import java.util.UUID

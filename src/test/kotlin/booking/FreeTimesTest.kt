@@ -1,5 +1,10 @@
 package booking
 
+import booking.models.AdvisorDay
+import booking.models.DayData
+import booking.models.Hours
+import booking.models.Rules
+import booking.models.Span
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate

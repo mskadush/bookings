@@ -1,5 +1,6 @@
 package booking
 
+import booking.models.Span
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Expression
 import org.jetbrains.exposed.v1.core.Op

@@ -1,13 +1,18 @@
-@file:UseSerializers(UuidSerializer::class)
-
 package booking
 
+import booking.models.AdvisorDay
+import booking.models.AppointmentType
+import booking.models.BranchInfo
+import booking.models.BranchSummary
+import booking.models.DayData
+import booking.models.FreeTimesResponse
+import booking.models.Hours
+import booking.models.Rules
+import booking.models.Span
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -26,21 +31,6 @@ import java.time.ZoneId
 import java.util.UUID
 
 private const val PAGE_SIZE = 10
-
-/** A branch's time zone and booking rules. */
-data class BranchInfo(val zone: ZoneId, val rules: Rules)
-
-/** A bookable service: a duration and the skill it needs. */
-@Serializable
-data class AppointmentType(val id: UUID, val name: String, val durationMinutes: Int, val skillId: UUID)
-
-/** A branch in the picker. */
-@Serializable
-data class BranchSummary(val id: UUID, val name: String)
-
-/** Free start times for one day, as UTC instants. */
-@Serializable
-data class FreeTimesResponse(val timeZone: String, val starts: List<String>)
 
 private class ShiftRow(val advisorId: UUID, val kind: String, val span: Span)
 

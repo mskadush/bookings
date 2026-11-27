@@ -1,5 +1,6 @@
 package booking
 
+import booking.models.Caller
 import com.auth0.jwk.JwkProviderBuilder
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -14,9 +15,6 @@ import java.net.URI
 
 /** How one token provider verifies tokens. Production uses [jwks]; tests use a fixed key. */
 typealias AuthSetup = JWTAuthenticationProvider.Config.() -> Unit
-
-/** The customer behind a verified token. */
-class Caller(val subject: String, val email: String)
 
 /** Verifies tokens against a JWKS endpoint, an issuer name and the audience this API answers to. */
 fun jwks(issuer: String, url: String, audience: String): AuthSetup = {

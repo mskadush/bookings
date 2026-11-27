@@ -1,7 +1,7 @@
-@file:UseSerializers(UuidSerializer::class)
-
 package booking
 
+import booking.models.Assignment
+import booking.models.Staff
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.jwt.JWTPrincipal
@@ -9,8 +9,6 @@ import io.ktor.server.auth.principal
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -23,9 +21,6 @@ import java.time.ZoneId
 import java.util.UUID
 
 private val STAFF_ROLES = setOf("staff", "manager")
-
-/** A staff member checked against a branch: [role] is the one their assignment gives today. */
-class Staff(val subject: String, val role: String)
 
 private fun ApplicationCall.staffSubject(): String {
     val payload = principal<JWTPrincipal>()?.payload
@@ -55,10 +50,6 @@ suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: UUID, manag
     if (manager && role != "manager") throw ApiError(HttpStatusCode.Forbidden, "manager_only")
     return Staff(subject, role)
 }
-
-/** One branch the caller works at today, with the role the assignment gives. */
-@Serializable
-class Assignment(val branchId: UUID, val role: String)
 
 /** `GET /staff/me`: the caller's assignments valid today, so the staff app never reads them from the token. */
 fun Route.staffMeRoute(db: Db, clock: Clock) {

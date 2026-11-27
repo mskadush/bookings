@@ -1,5 +1,8 @@
 package booking
 
+import booking.models.Hours
+import booking.models.ShiftKind
+import booking.models.Span
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.TestInstance
 import java.time.DayOfWeek
