@@ -13,8 +13,8 @@ fun main() {
         module(
             db,
             Clock.systemUTC(),
-            jwks(cfg.customerIssuer, cfg.customerJwks),
-            jwks(cfg.staffIssuer, cfg.staffJwks),
+            jwks(cfg.customerIssuer, cfg.customerJwks, cfg.audience),
+            jwks(cfg.staffIssuer, cfg.staffJwks, cfg.audience),
         )
     }.start(wait = true)
 }

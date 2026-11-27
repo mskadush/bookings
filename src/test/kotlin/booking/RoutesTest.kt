@@ -128,4 +128,87 @@ class RoutesTest {
         val page = client.get("/branches?skill=$seeded") { header(HttpHeaders.Authorization, "Bearer $customer") }
         assertEquals(10, Json.parseToJsonElement(page.bodyAsText()).jsonArray.size)
     }
+
+    private fun bearer(subject: String) = token("staff", subject)
+
+    private suspend fun ApplicationTestBuilder.putJson(url: String, body: String, subject: String = "route-staff") =
+        client.put(url) {
+            header(HttpHeaders.Authorization, "Bearer ${bearer(subject)}")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+    @Test
+    fun `changing opening hours displaces a booking that falls outside them`() = app {
+        val g = Fixture(db)
+        db.exec(
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+                "VALUES ('route-staff', ?, '2029-01-01', '2031-01-01', 'manager')",
+            g.branchId,
+        )
+        val view = db.confirm(CLOCK, caller(), ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10).toString()))
+        val res = putJson("/staff/branches/${g.branchId}/opening-hours/${TUESDAY.dayOfWeek.value}", """{"open":"13:00","close":"17:00"}""")
+        assertEquals(HttpStatusCode.NoContent, res.status)
+        val moved = db.count(
+            "SELECT count(*) FROM outbox WHERE booking_id = ? AND event IN ('RESCHEDULED', 'CANCELLED')", view.id,
+        )
+        assertEquals(1, moved)
+        val stillAtTen = db.count(
+            "SELECT count(*) FROM booking WHERE id = ? AND status = 'CONFIRMED' AND lower(period) = ?::timestamptz",
+            view.id, g.at(TUESDAY, 10).toString(),
+        )
+        assertEquals(0, stillAtTen)
+    }
+
+    @Test
+    fun `malformed JSON is 400 bad_request`() = app {
+        val res = client.post("/bookings") {
+            header(HttpHeaders.Authorization, "Bearer $customer")
+            contentType(ContentType.Application.Json)
+            setBody("{not json")
+        }
+        assertEquals(HttpStatusCode.BadRequest, res.status)
+        assertEquals("bad_request", Json.parseToJsonElement(res.bodyAsText()).jsonObject["error"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `an unknown skill id is 400, not a server error`() = app {
+        val res = putJson("/staff/branches/${f.branchId}/advisors/${f.advisorId}/skills/999999", "{}")
+        assertEquals(HttpStatusCode.BadRequest, res.status)
+        assertEquals("unknown_reference", Json.parseToJsonElement(res.bodyAsText()).jsonObject["error"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a manager reads closures, advisors and shifts, and a clerk gets 403`() = app {
+        val g = Fixture(db)
+        db.exec(
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+                "VALUES ('read-boss', ?, '2029-01-01', '2031-01-01', 'manager'), " +
+                "('read-clerk', ?, '2029-01-01', '2031-01-01', 'staff')",
+            g.branchId, g.branchId,
+        )
+        val closure = g.closure(g.at(TUESDAY, 12), g.at(TUESDAY, 13))
+        val window = "from=${g.at(TUESDAY, 0)}&to=${g.at(TUESDAY, 23)}"
+        val base = "/staff/branches/${g.branchId}"
+        suspend fun get(path: String, who: String) =
+            client.get(path) { header(HttpHeaders.Authorization, "Bearer ${bearer(who)}") }
+
+        val closures = get("$base/closures?$window", "read-boss")
+        assertEquals(HttpStatusCode.OK, closures.status)
+        val first = Json.parseToJsonElement(closures.bodyAsText()).jsonArray.single().jsonObject
+        assertEquals(closure, first["id"]!!.jsonPrimitive.content.toLong())
+        assertEquals(g.at(TUESDAY, 12).toString(), first["from"]!!.jsonPrimitive.content)
+
+        val advisors = Json.parseToJsonElement(get("$base/advisors", "read-boss").bodyAsText()).jsonArray.single().jsonObject
+        assertEquals(g.advisorId, advisors["id"]!!.jsonPrimitive.content.toLong())
+        assertEquals(listOf(g.skillId), advisors["skills"]!!.jsonArray.map { it.jsonPrimitive.content.toLong() })
+
+        val shifts = get("$base/advisors/${g.advisorId}/shifts?$window", "read-boss")
+        assertEquals(HttpStatusCode.OK, shifts.status)
+        assertEquals("SHIFT", Json.parseToJsonElement(shifts.bodyAsText()).jsonArray.single().jsonObject["kind"]!!.jsonPrimitive.content)
+
+        for (path in listOf("$base/closures?$window", "$base/advisors", "$base/advisors/${g.advisorId}/shifts?$window")) {
+            assertEquals(HttpStatusCode.Forbidden, get(path, "read-clerk").status, path)
+        }
+    }
 }

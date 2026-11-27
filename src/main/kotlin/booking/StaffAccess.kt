@@ -8,15 +8,17 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greaterEq
+import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.jdbc.select
 import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
 
 private val STAFF_ROLES = setOf("staff", "manager")
-
-private const val ASSIGNMENT_SQL = """
-    SELECT role FROM staff_assignment
-    WHERE staff_subject = ? AND branch_id = ? AND valid_from <= ? AND valid_to >= ?
-    ORDER BY (role = 'manager') DESC LIMIT 1"""
 
 /** A staff member checked against a branch: [role] is the one their assignment gives today. */
 class Staff(val subject: String, val role: String)
@@ -36,9 +38,15 @@ private fun ApplicationCall.staffSubject(): String {
  */
 suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: Long, manager: Boolean = false): Staff {
     val subject = staffSubject()
-    val role = db.reading { c ->
-        val today = LocalDate.now(clock.withZone(c.branchInfo(branchId).zone))
-        c.query(ASSIGNMENT_SQL, subject, branchId, today, today) { it.getString(1) }.firstOrNull()
+    val role = db.reading {
+        val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
+        val roles = StaffAssignments.select(StaffAssignments.role)
+            .where {
+                (StaffAssignments.staffSubject eq subject) and (StaffAssignments.branchId eq branchId) and
+                    (StaffAssignments.validFrom lessEq today) and (StaffAssignments.validTo greaterEq today)
+            }
+            .map { it[StaffAssignments.role] }
+        if ("manager" in roles) "manager" else roles.firstOrNull()
     } ?: throw ApiError(HttpStatusCode.Forbidden, "not_assigned")
     if (manager && role != "manager") throw ApiError(HttpStatusCode.Forbidden, "manager_only")
     return Staff(subject, role)
@@ -52,11 +60,20 @@ class Assignment(val branchId: Long, val role: String)
 fun Route.staffMeRoute(db: Db, clock: Clock) {
     get("/staff/me") {
         val subject = call.staffSubject()
-        val today = LocalDate.now(clock)
-        val sql = "SELECT branch_id, role FROM staff_assignment " +
-            "WHERE staff_subject = ? AND valid_from <= ? AND valid_to >= ? ORDER BY branch_id"
-        val rows = db.reading { c ->
-            c.query(sql, subject, today, today) { Assignment(it.getLong(1), it.getString(2)) }
+        val rows = db.reading {
+            StaffAssignments.join(Branches, JoinType.INNER, StaffAssignments.branchId, Branches.id)
+                .select(
+                    StaffAssignments.branchId, StaffAssignments.role, StaffAssignments.validFrom,
+                    StaffAssignments.validTo, Branches.timeZone,
+                )
+                .where { StaffAssignments.staffSubject eq subject }
+                .orderBy(StaffAssignments.branchId)
+                .filter {
+                    // "Today" is the branch's own date, as in staffFor.
+                    val today = LocalDate.now(clock.withZone(ZoneId.of(it[Branches.timeZone])))
+                    today >= it[StaffAssignments.validFrom] && today <= it[StaffAssignments.validTo]
+                }
+                .map { Assignment(it[StaffAssignments.branchId], it[StaffAssignments.role]) }
         }
         call.respond(rows)
     }

@@ -92,8 +92,13 @@ class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
 
     // On a demoted primary the connection stays up but LISTEN is useless: leave so the next connect finds the primary.
     private fun sync(c: Connection, known: MutableSet<Long>) {
-        if (c.query("SELECT pg_is_in_recovery()") { it.getBoolean(1) }.single()) throw SQLException("not the primary")
-        c.query("SELECT id FROM branch") { it.getLong(1) }.filter { known.add(it) }
-            .forEach { id -> c.createStatement().use { it.execute("LISTEN branch_$id") } }
+        c.createStatement().use { st ->
+            val recovering = st.executeQuery("SELECT pg_is_in_recovery()").use { it.next() && it.getBoolean(1) }
+            if (recovering) throw SQLException("not the primary")
+            val ids = st.executeQuery("SELECT id FROM branch").use { rs ->
+                generateSequence { if (rs.next()) rs.getLong(1) else null }.toList()
+            }
+            ids.filter { known.add(it) }.forEach { st.execute("LISTEN branch_$it") }
+        }
     }
 }
