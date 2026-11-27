@@ -13,7 +13,7 @@ import booking.models.EntityId
 import booking.models.ShiftId
 import booking.models.SkillId
 import booking.models.Booking
-import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.domain.models.ConfirmRequest
 import kotlinx.coroutines.runBlocking
 import booking.platform.infrastructure.auth.CUSTOMER
 import booking.platform.infrastructure.auth.ORG_ID

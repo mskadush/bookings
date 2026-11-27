@@ -1,4 +1,4 @@
-package booking.modules.booking.inbound.http.models
+package booking.modules.booking.domain.models
 
 import booking.models.AppointmentTypeId
 import booking.models.BranchId

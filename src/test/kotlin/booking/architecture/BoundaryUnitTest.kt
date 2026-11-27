@@ -52,16 +52,14 @@ private val SYSTEM_ENTRY_POINTS = setOf("OutboxMain", "BookingListener")
 
 /**
  * Documented exceptions to the layout rules, each a file that crosses a layer on purpose:
- * - `BookingConfirmService` takes the inbound `ConfirmRequest` as its input model.
  * - `PgRanges` maps the domain `Span` to a Postgres range column.
  * - `ApiServer`, `OpsRoutes` mount the module's routes: the platform server is the only place that does.
  */
-private val DOMAIN_MAY_IMPORT_INBOUND = setOf("BookingConfirmService")
 private val PLATFORM_MAY_IMPORT_MODULES = setOf("PgRanges", "ApiServer", "OpsRoutes")
 
 private fun misplaced() = main.filterNot { PLACED.matches(it.path.substringAfter("src/main/kotlin/")) }.map { it.path }
 
-private fun domainImportsInbound() = main.filter { it.inLayer("domain") && it.name !in DOMAIN_MAY_IMPORT_INBOUND }
+private fun domainImportsInbound() = main.filter { it.inLayer("domain") }
     .filter { f -> f.importNames().any { ".inbound." in it } }.map { it.name }
 
 private fun platformImportsModules() =

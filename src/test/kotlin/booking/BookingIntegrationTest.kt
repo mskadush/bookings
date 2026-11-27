@@ -10,7 +10,7 @@ import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
-import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.domain.models.ConfirmRequest
 import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.events.BranchNotificationSource
 import booking.modules.booking.outbound.persistence.BranchTx
@@ -1297,14 +1297,15 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         test("every route is described under its own operationId") {
             stove {
                 http {
-                    val res = get("/openapi.json")
-                    assertEquals(HttpStatusCode.OK, res.status)
-                    val paths = Json.parseToJsonElement(res.bodyAsText()).jsonObject["paths"]!!.jsonObject
-                    val ids = paths.values.flatMap { item ->
-                        item.jsonObject.filterKeys { it in METHODS }.values.map { operationId(it.jsonObject) }
+                    getResponse<String>("/openapi.json") { res ->
+                        assertEquals(HttpStatusCode.OK.value, res.status)
+                        val paths = Json.parseToJsonElement(res.body()).jsonObject["paths"]!!.jsonObject
+                        val ids = paths.values.flatMap { item ->
+                            item.jsonObject.filterKeys { it in METHODS }.values.map { operationId(it.jsonObject) }
+                        }
+                        assertEquals(ids.toSet().size, ids.size, "operationIds must be unique: $ids")
+                        assertEquals(DOCUMENTED_ROUTES, ids.size, "$ids")
                     }
-                    assertEquals(ids.toSet().size, ids.size, "operationIds must be unique: $ids")
-                    assertEquals(DOCUMENTED_ROUTES, ids.size, "$ids")
                 }
             }
         }

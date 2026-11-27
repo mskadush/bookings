@@ -4,7 +4,7 @@ import booking.models.BookingId
 import booking.modules.booking.domain.BookingChangeService
 import booking.modules.booking.domain.BookingConfirmService
 import booking.modules.booking.inbound.http.models.BookingResponse
-import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.domain.models.ConfirmRequest
 import booking.modules.booking.inbound.http.models.RescheduleBody
 import booking.modules.booking.inbound.http.models.VersionBody
 import booking.modules.booking.inbound.http.models.toResponse

@@ -6,7 +6,7 @@ import booking.modules.booking.domain.models.BookingConfirmedEvent
 import booking.modules.booking.domain.models.BranchInfo
 import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
-import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.domain.models.ConfirmRequest
 import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.persistence.BranchLock
 import booking.modules.booking.outbound.persistence.BranchTx
