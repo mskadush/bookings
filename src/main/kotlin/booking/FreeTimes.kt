@@ -1,5 +1,6 @@
 package booking
 
+import booking.models.AdvisorDay
 import booking.models.DayData
 import booking.models.Span
 import java.time.Duration
@@ -55,5 +56,12 @@ fun List<Instant>.nearest(to: Instant, n: Int): List<Instant> =
     sortedBy { Duration.between(to, it).abs() }.take(n).sorted()
 
 /** The day without bookings: the exclusion constraint, not a read, decides who is free. */
-internal fun DayData.ignoringBookings() = copy(advisors = advisors.map { it.copy(booked = emptyList()) })
+internal fun DayData.ignoringBookings() = DayData(
+    zone,
+    day,
+    rules,
+    hours,
+    closures,
+    advisors.map { AdvisorDay(it.id, it.shifts, it.leave, emptyList()) },
+)
 

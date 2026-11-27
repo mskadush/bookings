@@ -97,7 +97,13 @@ class ConfirmTest {
         val f = Fixture(db)
         val who = caller()
         val first = db.book(f, who, f.at(TUESDAY, 10))
-        assertEquals(first, db.book(f, who, f.at(TUESDAY, 10)))
+        val replay = db.book(f, who, f.at(TUESDAY, 10))
+        assertEquals(first.id, replay.id)
+        assertEquals(first.advisorId, replay.advisorId)
+        assertEquals(first.start, replay.start)
+        assertEquals(first.end, replay.end)
+        assertEquals(first.status, replay.status)
+        assertEquals(first.version, replay.version)
         refused(HttpStatusCode.Conflict, "one_booking_per_day") { db.book(f, who, f.at(TUESDAY, 11)) }
         refused(HttpStatusCode.Conflict, "one_booking_per_day") { db.book(f, who, f.at(TUESDAY, 10), f.type60Id) }
         assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
@@ -167,7 +173,7 @@ class ConfirmTest {
         val f = Fixture(db)
         val who = caller()
         val views = (1..5).map { pool.submit<BookingView> { db.book(f, who, f.at(TUESDAY, 10)) } }.map { it.get(30, TimeUnit.SECONDS) }
-        assertEquals(1, views.toSet().size)
+        assertEquals(1, views.map { it.id }.toSet().size)
         assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
     }
 

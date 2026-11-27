@@ -4,7 +4,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** Everything free-time needs for one branch, skill and local day. */
-data class DayData(
+class DayData(
     val zone: ZoneId,
     val day: LocalDate,
     val rules: Rules,

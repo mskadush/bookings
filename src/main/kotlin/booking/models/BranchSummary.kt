@@ -9,4 +9,4 @@ import java.util.UUID
 
 /** A branch in the picker. */
 @Serializable
-data class BranchSummary(val id: UUID, val name: String)
+class BranchSummary(val id: UUID, val name: String)
