@@ -9,7 +9,7 @@ token cannot call a staff route.
 | Provider name | `customer` | `staff` |
 | Issuer (env) | `CUSTOMER_ISSUER` = `http://idp.localhost:8000/customer` | `STAFF_ISSUER` = `http://idp.localhost:8000/staff` |
 | JWKS (env) | `CUSTOMER_JWKS_URL` = `http://mock-idp:8080/customer/jwks` | `STAFF_JWKS_URL` = `http://mock-idp:8080/staff/jwks` |
-| Audience | Not checked (`Auth.kt:22`); mock IdP sets `aud: ["booking"]` | Not checked; same |
+| Audience | Verified against `TOKEN_AUDIENCE` (default `booking`, `Auth.kt:22`); a token for another audience gets 401. Mock IdP sets `aud: ["booking"]` | Same |
 | Claims used | `sub` (becomes `customer.external_subject`), `email` | `sub`, `roles` (list; needs `staff` or `manager`) |
 | Missing claim | 401 `bad_token` | 401 `bad_token`; no role: 403 `no_staff_role` |
 
@@ -29,8 +29,7 @@ ORDER BY (role = 'manager') DESC LIMIT 1
 
 - Callers pass a branch loaded from the booking (booking routes) or the path (branch routes), never a client body field.
 - Schedule writes need role `manager` (`manager_only` otherwise).
-- "Today" in `staffFor` is the branch-local date. `GET /staff/me` lists assignments valid on the **UTC** date
-  (`LocalDate.now(clock)`, clock is `Clock.systemUTC()`, `Main.kt:15`); see Known gaps in the README. The staff app takes its
+- "Today" is each branch's local date, both in `staffFor` and in `GET /staff/me` (per assignment). The staff app takes its
   branch list from `/staff/me`, not from the token.
 - Seed: every advisor `staff-<branch>-<n>` is assigned to its branch from the migration day for 365 days, `n = 1` as
   `manager`, others as `staff` (`V20261126100100__seed.sql`).

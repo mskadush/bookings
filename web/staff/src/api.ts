@@ -32,7 +32,26 @@ export async function me(): Promise<Assignment[]> {
   return r.json()
 }
 
-/** Manager schedule writes. The API has no list route, so ids come from the create responses. */
+/** Manager schedule reads and writes. The ids of items to remove come from the list routes. */
+export type Closure = { id: number; from: string; to: string; reason: string }
+export type Advisor = { id: number; name: string; active: boolean; skills: number[] }
+export type Shift = { id: number; kind: 'SHIFT' | 'LEAVE'; from: string; to: string }
+
+async function read<T>(path: string, win: { from: string; to: string }): Promise<T> {
+  const q = new URLSearchParams(win)
+  const r = await fetch(`${API}/staff/branches/${path}?${q}`, { headers: headers() })
+  if (!r.ok) throw new Error(`${path}: ${r.status}`)
+  return r.json()
+}
+export const closures = (branch: number, win: { from: string; to: string }) => read<Closure[]>(`${branch}/closures`, win)
+export const advisors = async (branch: number): Promise<Advisor[]> => {
+  const r = await fetch(`${API}/staff/branches/${branch}/advisors`, { headers: headers() })
+  if (!r.ok) throw new Error(`advisors: ${r.status}`)
+  return r.json()
+}
+export const shifts = (branch: number, advisor: number, win: { from: string; to: string }) =>
+  read<Shift[]>(`${branch}/advisors/${advisor}/shifts`, win)
+
 async function send(method: string, path: string, body?: unknown): Promise<{ id: number } | null> {
   const r = await fetch(`${API}/staff/branches/${path}`, {
     method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body),
