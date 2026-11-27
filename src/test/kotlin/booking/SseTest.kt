@@ -1,21 +1,24 @@
 package booking
 
-import io.ktor.client.request.header
-import io.ktor.client.request.prepareGet
-import io.ktor.client.statement.bodyAsChannel
-import io.ktor.http.HttpHeaders
-import io.ktor.server.testing.testApplication
-import io.ktor.utils.io.readUTF8Line
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.TestInstance
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse.BodyHandlers
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -24,6 +27,7 @@ import kotlin.test.assertTrue
 
 private const val WAIT = 5000L
 private const val QUIET = 700L
+private const val POLL = 100L
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SseTest {
@@ -81,37 +85,51 @@ class SseTest {
         }
     }
 
+    // A real Netty server and the JDK client: the test host cannot model a client that disconnects from a stream.
     @Test
     @Timeout(40)
     fun `a staff stream over HTTP receives the change`() {
-        val view = Fixture(db)
+        val g = Fixture(db)
         db.exec(
             "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
                 "VALUES ('sse-staff', ?, '2029-01-01', '2031-01-01', 'staff')",
-            view.branchId,
+            g.branchId,
         )
-        sseOverHttp(view)
-    }
-
-    private fun sseOverHttp(g: Fixture) = testApplication {
-        application { module(db, CLOCK, { verifier(com.auth0.jwt.JWT.require(SSE_ALG).withIssuer("customer").build()) }, { verifier(com.auth0.jwt.JWT.require(SSE_ALG).withIssuer("staff").build()) }) }
-        val token = com.auth0.jwt.JWT.create().withIssuer("staff").withSubject("sse-staff")
-            .withArrayClaim("roles", arrayOf("staff")).sign(SSE_ALG)
-        client.prepareGet("/staff/branches/${g.branchId}/events") { header(HttpHeaders.Authorization, "Bearer $token") }.execute { resp ->
-            val lines = resp.bodyAsChannel()
-            withTimeout(WAIT) { assertEquals(": open", lines.readUTF8Line()) }
-            delay(2000) // the process listener opens its LISTEN connection at start
-            val who = caller(5)
-            db.confirm(CLOCK, who, ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10).toString()))
-            val data = withTimeout(10_000) {
-                var line = lines.readUTF8Line()
-                while (line != null && "CONFIRMED" !in line) line = lines.readUTF8Line()
-                line
+        val alg = Algorithm.HMAC256("sse-secret")
+        val token = JWT.create().withIssuer("staff").withSubject("sse-staff").withArrayClaim("roles", arrayOf("staff")).sign(alg)
+        val server = embeddedServer(Netty, port = 0) {
+            module(
+                db, CLOCK,
+                { verifier(JWT.require(alg).withIssuer("customer").build()) },
+                { verifier(JWT.require(alg).withIssuer("staff").build()) },
+            )
+        }.start(wait = false)
+        val http = HttpClient.newHttpClient()
+        try {
+            val port = runBlocking { server.engine.resolvedConnectors().first().port }
+            val request = HttpRequest.newBuilder(URI("http://127.0.0.1:$port/staff/branches/${g.branchId}/events"))
+                .header("Authorization", "Bearer $token").build()
+            val response = http.send(request, BodyHandlers.ofLines())
+            assertEquals(200, response.statusCode())
+            val lines = CopyOnWriteArrayList<String>()
+            thread(isDaemon = true) { response.body().forEach { lines.add(it) } }
+            fun seen(text: String) = lines.any { text in it }
+            fun await(text: String, nudge: () -> Unit = {}) {
+                val deadline = System.currentTimeMillis() + WAIT
+                while (!seen(text) && System.currentTimeMillis() < deadline) {
+                    nudge()
+                    Thread.sleep(POLL)
+                }
+                assertTrue(seen(text), "no '$text' in $lines")
             }
-            assertNotNull(data)
-            assertTrue(data.startsWith("data: "), data)
+            // Pings prove the server's LISTEN connection is up before the real change is made.
+            await("PING") { db.insert("SELECT 1 FROM pg_notify(?, ?)", "branch_${g.branchId}", """{"event":"PING"}""") }
+            val view = db.confirm(CLOCK, caller(5), ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10).toString()))
+            await("\"bookingId\":${view.id}")
+            assertTrue(lines.first { "bookingId" in it }.startsWith("data: "))
+            response.body().close()
+        } finally {
+            server.stop(0, 0)
         }
     }
 }
-
-private val SSE_ALG = com.auth0.jwt.algorithms.Algorithm.HMAC256("sse-secret")

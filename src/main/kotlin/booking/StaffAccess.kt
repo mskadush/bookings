@@ -4,6 +4,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
+import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import kotlinx.serialization.Serializable
 import java.time.Clock
 import java.time.LocalDate
 
@@ -38,4 +42,19 @@ suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: Long, manag
     } ?: throw ApiError(HttpStatusCode.Forbidden, "not_assigned")
     if (manager && role != "manager") throw ApiError(HttpStatusCode.Forbidden, "manager_only")
     return Staff(subject, role)
+}
+
+/** One branch the caller works at today, with the role the assignment gives. */
+@Serializable
+class Assignment(val branchId: Long, val role: String)
+
+/** `GET /staff/me`: the caller's assignments valid today, so the staff app never reads them from the token. */
+fun Route.staffMeRoute(db: Db, clock: Clock) {
+    get("/staff/me") {
+        val subject = call.staffSubject()
+        val today = LocalDate.now(clock)
+        val sql = "SELECT branch_id, role FROM staff_assignment " +
+            "WHERE staff_subject = ? AND valid_from <= ? AND valid_to >= ? ORDER BY branch_id"
+        call.respond(db.reading { c -> c.query(sql, subject, today, today) { Assignment(it.getLong(1), it.getString(2)) } })
+    }
 }
