@@ -1,3 +1,5 @@
+@file:UseSerializers(UuidSerializer::class)
+
 package booking
 
 import io.ktor.http.HttpStatusCode
@@ -5,6 +7,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -20,6 +23,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.UUID
 
 private const val PAGE_SIZE = 10
 
@@ -28,17 +32,17 @@ data class BranchInfo(val zone: ZoneId, val rules: Rules)
 
 /** A bookable service: a duration and the skill it needs. */
 @Serializable
-data class AppointmentType(val id: Long, val name: String, val durationMinutes: Int, val skillId: Long)
+data class AppointmentType(val id: UUID, val name: String, val durationMinutes: Int, val skillId: UUID)
 
 /** A branch in the picker. */
 @Serializable
-data class BranchSummary(val id: Long, val name: String)
+data class BranchSummary(val id: UUID, val name: String)
 
 /** Free start times for one day, as UTC instants. */
 @Serializable
 data class FreeTimesResponse(val timeZone: String, val starts: List<String>)
 
-private class ShiftRow(val advisorId: Long, val kind: String, val span: Span)
+private class ShiftRow(val advisorId: UUID, val kind: String, val span: Span)
 
 private fun ResultRow.type() = AppointmentType(
     this[AppointmentTypes.id], this[AppointmentTypes.name], this[AppointmentTypes.durationMinutes],
@@ -46,12 +50,12 @@ private fun ResultRow.type() = AppointmentType(
 )
 
 // Advisors of a table's rows who hold the skill asked for; the caller filters branch, skill and activity.
-private fun Table.withSkilledAdvisor(advisor: Column<Long>) =
+private fun Table.withSkilledAdvisor(advisor: Column<UUID>) =
     join(Advisors, JoinType.INNER, advisor, Advisors.id)
         .join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
 
 /** The zone and rules of a branch, or 404. Runs inside a transaction. */
-fun branchInfo(branchId: Long): BranchInfo =
+fun branchInfo(branchId: UUID): BranchInfo =
     Branches.join(Banks, JoinType.INNER, Branches.bankId, Banks.id)
         .select(Branches.timeZone, Banks.bookingWindowDays, Banks.minLeadMinutes)
         .where { Branches.id eq branchId }
@@ -62,12 +66,12 @@ fun branchInfo(branchId: Long): BranchInfo =
         } ?: throw ApiError.notFound("branch")
 
 /** The appointment type, or 422. Runs inside a transaction. */
-fun appointmentType(id: Long): AppointmentType =
+fun appointmentType(id: UUID): AppointmentType =
     AppointmentTypes.selectAll().where { AppointmentTypes.id eq id }.firstOrNull()?.type()
         ?: throw ApiError(HttpStatusCode.UnprocessableEntity, "unknown_type")
 
 /** Reads the inputs of one branch, skill and local day. Runs inside a transaction. */
-fun loadDay(branchId: Long, skillId: Long, branch: BranchInfo, day: LocalDate): DayData {
+fun loadDay(branchId: UUID, skillId: UUID, branch: BranchInfo, day: LocalDate): DayData {
     val window = Span(day.atStartOfDay(branch.zone).toInstant(), day.plusDays(1).atStartOfDay(branch.zone).toInstant())
     val hours = OpeningHours.selectAll()
         .where { (OpeningHours.branchId eq branchId) and (OpeningHours.dayOfWeek eq day.dayOfWeek.value) }
@@ -99,7 +103,7 @@ fun loadDay(branchId: Long, skillId: Long, branch: BranchInfo, day: LocalDate): 
 }
 
 // Branches with at least one active advisor who holds the skill, a page at a time.
-private fun branchesWithSkill(skillId: Long, offset: Long): List<BranchSummary> {
+private fun branchesWithSkill(skillId: UUID, offset: Long): List<BranchSummary> {
     val staffed = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
         .select(Advisors.id)
         .where {
@@ -113,16 +117,16 @@ private fun branchesWithSkill(skillId: Long, offset: Long): List<BranchSummary> 
 /** Picker routes: services, branches by skill, free times of a day. */
 fun Route.pickerRoutes(db: Db, clock: Clock) {
     get("/types") {
-        call.respond(db.reading { AppointmentTypes.selectAll().orderBy(AppointmentTypes.id).map { it.type() } })
+        call.respond(db.reading { AppointmentTypes.selectAll().orderBy(AppointmentTypes.name).map { it.type() } })
     }
     get("/branches") {
-        val skill = call.long("skill")
+        val skill = call.uuid("skill")
         val offset = (call.parameters["page"]?.toLong() ?: 0L) * PAGE_SIZE
         call.respond(db.reading { branchesWithSkill(skill, offset) })
     }
     get("/branches/{id}/free") {
-        val branchId = call.long("id")
-        val typeId = call.long("type")
+        val branchId = call.uuid("id")
+        val typeId = call.uuid("type")
         val day = call.day()
         call.respond(
             db.reading {

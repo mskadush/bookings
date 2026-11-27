@@ -4,12 +4,12 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 DUR=${DUR:-60}; N=$((DUR*5)); DC="docker compose -f $ROOT/compose.yaml"
-T=$(type_id 'Business 30 min'); DAY=$(next_weekday 5)
+T=$(type_id 'Business 30 min'); DAY=$(next_weekday 5); load_branches
 "$HERE/tokens.sh" customer "$N" "fo-$RUN" > "$WORK/tok"
 : > "$WORK/log"   # epoch|sub|branch|start|status
 i=0; t0=$(date +%s)
 ( while read -r tok; do
-    i=$((i+1)); b=$((1 + i % 50)); slot=$((i / 50)); m=$(printf '%02d' $((slot * 30 % 60))); h=$((10 + slot / 2))
+    i=$((i+1)); b=${BRANCHES[i % 50]}; slot=$((i / 50)); m=$(printf '%02d' $((slot * 30 % 60))); h=$((10 + slot / 2))
     start=$(slot_start "$DAY" "$h:$m"); sub=$(jwt_sub "$tok")
     ( s=$(confirm_once "$tok" "$(confirm_body "$b" "$T" "$start")"); echo "$(date +%s)|$sub|$b|$start|$s" >> "$WORK/log" ) &
     sleep 0.2

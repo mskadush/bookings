@@ -2,7 +2,7 @@
 INSERT INTO bank (name) VALUES ('Demo Bank');
 
 INSERT INTO branch (bank_id, name, time_zone)
-SELECT (SELECT max(id) FROM bank), 'Branch ' || lpad(n::text, 2, '0'),
+SELECT (SELECT id FROM bank), 'Branch ' || lpad(n::text, 2, '0'),
        CASE WHEN n % 5 = 0 THEN 'Europe/Berlin' ELSE 'Europe/London' END
 FROM generate_series(1, 50) n;
 
@@ -16,10 +16,11 @@ SELECT s.name || ' ' || t.minutes || ' min', t.minutes, s.id
 FROM skill s, (VALUES (30), (60)) t (minutes);
 
 INSERT INTO advisor (branch_id, staff_subject)
-SELECT b.id, 'staff-' || b.id || '-' || n FROM branch b, generate_series(1, 3) n;
+SELECT b.id, 'staff-' || ltrim(substr(b.name, 8), '0') || '-' || n FROM branch b, generate_series(1, 3) n;
 
 INSERT INTO advisor_skill (advisor_id, skill_id)
-SELECT a.id, s.id FROM advisor a, skill s WHERE (a.id + s.id) % 3 <> 0;
+SELECT a.id, s.id FROM advisor a, skill s
+WHERE (right(a.staff_subject, 1)::int + array_position(ARRAY['Mortgage', 'Savings', 'Business'], s.name)) % 3 <> 0;
 
 INSERT INTO advisor_shift (advisor_id, period, kind)
 SELECT a.id,

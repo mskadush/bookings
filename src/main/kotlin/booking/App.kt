@@ -22,6 +22,7 @@ import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import java.time.Clock
 import java.time.DateTimeException
 import java.time.LocalDate
+import java.util.UUID
 
 /** Runs blocking JDBC off the Netty event loop. */
 suspend fun <T> blocking(block: () -> T): T = withContext(Dispatchers.IO) { block() }
@@ -29,9 +30,14 @@ suspend fun <T> blocking(block: () -> T): T = withContext(Dispatchers.IO) { bloc
 /** Reads off the event loop. */
 suspend fun <T> Db.reading(block: JdbcTransaction.() -> T): T = blocking { tx(block) }
 
+/** A UUID path or query parameter. */
+fun ApplicationCall.uuid(name: String): UUID =
+    runCatching { UUID.fromString(parameters[name]) }.getOrNull()
+        ?: throw ApiError(HttpStatusCode.BadRequest, "bad_$name")
+
 /** A numeric path or query parameter. */
-fun ApplicationCall.long(name: String): Long =
-    parameters[name]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "bad_$name")
+fun ApplicationCall.int(name: String): Int =
+    parameters[name]?.toIntOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "bad_$name")
 
 /** The `day` query parameter as a local date. */
 fun ApplicationCall.day(): LocalDate = LocalDate.parse(parameters["day"].orEmpty())

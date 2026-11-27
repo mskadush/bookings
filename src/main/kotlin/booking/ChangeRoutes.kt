@@ -18,6 +18,7 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 
 /** The version the client read. */
 @Serializable
@@ -35,14 +36,14 @@ class StatusBody(val version: Int, val status: String)
 fun Route.customerChangeRoutes(db: Db, clock: Clock) {
     post("/bookings/{id}/cancel") {
         val who = call.caller()
-        val id = call.long("id")
+        val id = call.uuid("id")
         val body = call.receive<VersionBody>()
         val actor = Actor("customer:${who.subject}", who.subject)
         call.respond(blocking { db.cancel(id, body.version, actor) })
     }
     post("/bookings/{id}/reschedule") {
         val who = call.caller()
-        val id = call.long("id")
+        val id = call.uuid("id")
         val body = call.receive<RescheduleBody>()
         val start = Instant.parse(body.start)
         val actor = Actor("customer:${who.subject}", who.subject)
@@ -51,25 +52,25 @@ fun Route.customerChangeRoutes(db: Db, clock: Clock) {
 }
 
 // The branch comes from the booking row, never from the request.
-private suspend fun ApplicationCall.staffActor(db: Db, clock: Clock, bookingId: Long): Actor =
+private suspend fun ApplicationCall.staffActor(db: Db, clock: Clock, bookingId: UUID): Actor =
     Actor("staff:${staffFor(db, clock, blocking { db.branchOf(bookingId) }).subject}")
 
 /** Staff routes for bookings and the live calendar. */
 fun Route.staffBookingRoutes(db: Db, clock: Clock, events: BranchEvents) {
     post("/staff/bookings/{id}/cancel") {
-        val id = call.long("id")
+        val id = call.uuid("id")
         val actor = call.staffActor(db, clock, id)
         val body = call.receive<VersionBody>()
         call.respond(blocking { db.cancel(id, body.version, actor) })
     }
     post("/staff/bookings/{id}/status") {
-        val id = call.long("id")
+        val id = call.uuid("id")
         val actor = call.staffActor(db, clock, id)
         val body = call.receive<StatusBody>()
         call.respond(blocking { db.finish(clock, id, body.version, body.status, actor) })
     }
     get("/staff/branches/{id}/calendar") {
-        val branchId = call.long("id")
+        val branchId = call.uuid("id")
         call.staffFor(db, clock, branchId)
         val requested = call.parameters["day"]?.let { LocalDate.parse(it) }
         call.respond(
@@ -83,7 +84,7 @@ fun Route.staffBookingRoutes(db: Db, clock: Clock, events: BranchEvents) {
         )
     }
     get("/staff/branches/{id}/events") {
-        val branchId = call.long("id")
+        val branchId = call.uuid("id")
         call.staffFor(db, clock, branchId)
         val stream = events.events(branchId)
         call.response.cacheControl(CacheControl.NoCache(null))

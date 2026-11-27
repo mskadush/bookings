@@ -10,6 +10,7 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -27,7 +28,7 @@ class ConfirmTest {
         pool.shutdownNow()
     }
 
-    private fun Db.book(f: Fixture, who: Caller, start: Instant, typeId: Long = f.typeId) =
+    private fun Db.book(f: Fixture, who: Caller, start: Instant, typeId: UUID = f.typeId) =
         confirm(CLOCK, who, ConfirmRequest(f.branchId, typeId, start.toString()))
 
     private fun refused(status: HttpStatusCode, code: String, block: () -> Unit): ApiError {
@@ -64,7 +65,7 @@ class ConfirmTest {
         refused(unprocessable, "outside_hours") { db.book(f, caller(), f.at(TUESDAY, 8)) }
         refused(unprocessable, "not_on_grid") { db.book(f, caller(), f.at(TUESDAY, 10, 15)) }
         refused(unprocessable, "closed") { db.book(f, caller(), f.at(TUESDAY, 12)) }
-        refused(unprocessable, "unknown_type") { db.book(f, caller(), f.at(TUESDAY, 10), typeId = -1) }
+        refused(unprocessable, "unknown_type") { db.book(f, caller(), f.at(TUESDAY, 10), typeId = UUID.randomUUID()) }
         assertEquals(0, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
     }
 
@@ -104,7 +105,7 @@ class ConfirmTest {
         val f = Fixture(db)
         val who = caller()
         db.ds.connection.use { listener ->
-            listener.createStatement().use { it.execute("LISTEN branch_${f.branchId}") }
+            listener.createStatement().use { it.execute("LISTEN \"branch_${f.branchId}\"") }
             val pg = listener.unwrap(PGConnection::class.java)
             refused(HttpStatusCode.UnprocessableEntity, "outside_hours") { db.book(f, who, f.at(TUESDAY, 8)) }
             assertEquals(0, db.count("SELECT count(*) FROM customer WHERE external_subject = ?", who.subject))
@@ -112,7 +113,7 @@ class ConfirmTest {
             val view = db.book(f, who, f.at(TUESDAY, 10))
             val got = pg.getNotifications(5000) ?: emptyArray()
             assertEquals(1, got.size)
-            assertTrue("\"bookingId\":${view.id}" in got.first().parameter, got.first().parameter)
+            assertTrue("\"bookingId\":\"${view.id}\"" in got.first().parameter, got.first().parameter)
             listener.createStatement().use { it.execute("UNLISTEN *") }
         }
     }

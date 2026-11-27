@@ -1,3 +1,5 @@
+@file:UseSerializers(UuidSerializer::class)
+
 package booking
 
 import io.ktor.http.HttpStatusCode
@@ -6,6 +8,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,28 +18,29 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
-import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 
 private const val NEARBY = 5
 
 /** What the customer asks for: the advisor is chosen by the server. */
 @Serializable
-class ConfirmRequest(val branchId: Long, val typeId: Long, val start: String)
+class ConfirmRequest(val branchId: UUID, val typeId: UUID, val start: String)
 
 /** A booking as the API shows it. Times are UTC instants. */
 @Serializable
 data class BookingView(
-    val id: Long,
-    val branchId: Long,
-    val advisorId: Long,
-    val typeId: Long,
+    val id: UUID,
+    val branchId: UUID,
+    val advisorId: UUID,
+    val typeId: UUID,
     val start: String,
     val end: String,
     val localDate: String,
@@ -106,7 +110,7 @@ private fun replayOrRefuse(existing: BookingView, req: ConfirmRequest, slot: Spa
     }
 
 // The customer row is created on first sight, then locked: one confirm per customer at a time.
-private fun lockCustomer(who: Caller): Long {
+private fun lockCustomer(who: Caller): UUID {
     Customers.insertIgnore {
         it[externalSubject] = who.subject
         it[email] = who.email
@@ -117,21 +121,21 @@ private fun lockCustomer(who: Caller): Long {
 
 // A savepoint lets the next advisor be tried after a clash aborts the statement.
 private fun BranchTx.tryInsert(
-    customerId: Long,
-    advisorId: Long,
-    typeId: Long,
+    customerId: UUID,
+    advisorId: UUID,
+    typeId: UUID,
     slot: Span,
     day: LocalDate,
 ): BookingView? = try {
     val id = attempt {
-        Bookings.insert {
+        Bookings.insertReturning(listOf(Bookings.id)) {
             it[Bookings.customerId] = customerId
             it[Bookings.advisorId] = advisorId
             it[Bookings.branchId] = this@tryInsert.branchId
             it[Bookings.typeId] = typeId
             it[period] = slot
             it[localDate] = day
-        }[Bookings.id]
+        }.single()[Bookings.id]
     }
     BookingView(id, branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "$day", "CONFIRMED", 1)
 } catch (e: ExposedSQLException) {

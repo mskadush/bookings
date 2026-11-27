@@ -14,6 +14,7 @@ import org.jetbrains.exposed.v1.jdbc.update
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 
 private const val NEARBY = 5
 
@@ -35,12 +36,12 @@ class Actor(val label: String, val customerSubject: String? = null) {
 internal class Target(val slot: Span, val day: LocalDate)
 
 /** A booking row read under its lock. */
-internal class Row(val view: BookingView, val slot: Span, val day: LocalDate, val skillId: Long, val subject: String) {
+internal class Row(val view: BookingView, val slot: Span, val day: LocalDate, val skillId: UUID, val subject: String) {
     /** Matches this row only while its version is still the one read. */
     fun versionIs(): Op<Boolean> = (Bookings.id eq view.id) and (Bookings.version eq view.version)
 
     /** The booking after a move: one version up. */
-    fun moved(advisorId: Long, to: Target) = BookingView(
+    fun moved(advisorId: UUID, to: Target) = BookingView(
         view.id, view.branchId, advisorId, view.typeId, "${to.slot.start}", "${to.slot.end}", "${to.day}",
         view.status, view.version + 1,
     )
@@ -52,14 +53,14 @@ internal fun ResultRow.row() = Row(
 )
 
 /** The branch of a booking. It never changes, so it is read before the branch lock is taken. */
-fun Db.branchOf(bookingId: Long): Long = tx {
+fun Db.branchOf(bookingId: UUID): UUID = tx {
     Bookings.select(Bookings.branchId).where { Bookings.id eq bookingId }.firstOrNull()?.get(Bookings.branchId)
 } ?: throw ApiError.notFound("booking")
 
 private fun stale() = ApiError(HttpStatusCode.Conflict, "stale_version")
 
 // Branch lock first (the caller), then the booking row. A stale version is re-read by the client, never retried.
-private fun BranchTx.lockRow(id: Long, version: Int, actor: Actor): Row {
+private fun BranchTx.lockRow(id: UUID, version: Int, actor: Actor): Row {
     val row = BOOKING_ROWS.selectAll()
         .where { (Bookings.id eq id) and (Bookings.branchId eq branchId) }
         .forUpdate(LOCK_BOOKING)
@@ -91,7 +92,7 @@ internal fun BranchTx.setStatus(row: Row, status: String, mail: Boolean, who: St
 }
 
 // A savepoint lets the next advisor be tried after a clash aborts the statement.
-private fun tryUpdate(row: Row, advisorId: Long, to: Target): BookingView? = try {
+private fun tryUpdate(row: Row, advisorId: UUID, to: Target): BookingView? = try {
     val rows = attempt {
         Bookings.update({ row.versionIs() }) {
             it[Bookings.advisorId] = advisorId
@@ -111,16 +112,16 @@ private fun tryUpdate(row: Row, advisorId: Long, to: Target): BookingView? = try
 }
 
 /** Gives the booking the first of [advisors] whose slot the exclusion constraint accepts. */
-internal fun BranchTx.moveTo(row: Row, to: Target, advisors: List<Long>, event: String, who: String) =
+internal fun BranchTx.moveTo(row: Row, to: Target, advisors: List<UUID>, event: String, who: String) =
     advisors.firstNotNullOfOrNull { tryUpdate(row, it, to) }
         ?.also { record(row.view.id, event, it.version, who) }
 
 /** Customer or staff cancels. The time frees at once. */
-fun Db.cancel(id: Long, version: Int, actor: Actor): BookingView =
+fun Db.cancel(id: UUID, version: Int, actor: Actor): BookingView =
     inBranchTx(branchOf(id), LockMode.SHARED) { setStatus(lockRow(id, version, actor), "CANCELLED", true, actor.label) }
 
 /** Staff close a past booking as COMPLETED or NO_SHOW. Both keep the time. */
-fun Db.finish(clock: Clock, id: Long, version: Int, status: String, actor: Actor): BookingView {
+fun Db.finish(clock: Clock, id: UUID, version: Int, status: String, actor: Actor): BookingView {
     if (status != "COMPLETED" && status != "NO_SHOW") throw ApiError(HttpStatusCode.BadRequest, "bad_status")
     return inBranchTx(branchOf(id), LockMode.SHARED) {
         val row = lockRow(id, version, actor)
@@ -130,7 +131,7 @@ fun Db.finish(clock: Clock, id: Long, version: Int, status: String, actor: Actor
 }
 
 /** Moves the booking to [start], keeping its advisor when free. Same rules and 409 as a confirm. */
-fun Db.reschedule(clock: Clock, id: Long, version: Int, start: Instant, actor: Actor): BookingView =
+fun Db.reschedule(clock: Clock, id: UUID, version: Int, start: Instant, actor: Actor): BookingView =
     inBranchTx(branchOf(id), LockMode.SHARED) {
         val row = lockRow(id, version, actor)
         val duration = row.slot.length()

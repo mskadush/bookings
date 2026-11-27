@@ -1,3 +1,5 @@
+@file:UseSerializers(UuidSerializer::class)
+
 package booking
 
 import io.ktor.http.HttpStatusCode
@@ -11,6 +13,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -21,6 +24,7 @@ import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
+import java.util.UUID
 
 /** Opening hours of one weekday, as local `HH:mm`. */
 @Serializable
@@ -36,28 +40,28 @@ class ActiveBody(val active: Boolean)
 
 /** The id of a created row. */
 @Serializable
-class IdBody(val id: Long)
+class IdBody(val id: UUID)
 
 private suspend fun <T> ApplicationCall.write(db: Db, clock: Clock, block: BranchTx.() -> T): T {
-    val branchId = long("id")
+    val branchId = uuid("id")
     staffFor(db, clock, branchId, manager = true)
     return blocking { db.inBranchTx(branchId, LockMode.EXCLUSIVE, block) }
 }
 
 /** A closure as the schedule screen lists it. Times are UTC instants. */
 @Serializable
-class ClosureView(val id: Long, val from: String, val to: String, val reason: String)
+class ClosureView(val id: UUID, val from: String, val to: String, val reason: String)
 
 /** An advisor of the branch. [name] is the staff subject: the schema keeps no display name. */
 @Serializable
-class AdvisorView(val id: Long, val name: String, val active: Boolean, val skills: List<Long>)
+class AdvisorView(val id: UUID, val name: String, val active: Boolean, val skills: List<UUID>)
 
 /** A shift or leave of one advisor. [kind] is SHIFT or LEAVE. */
 @Serializable
-class ShiftView(val id: Long, val kind: String, val from: String, val to: String)
+class ShiftView(val id: UUID, val kind: String, val from: String, val to: String)
 
-private suspend fun <T> ApplicationCall.manage(db: Db, clock: Clock, block: JdbcTransaction.(Long) -> T): T {
-    val branchId = long("id")
+private suspend fun <T> ApplicationCall.manage(db: Db, clock: Clock, block: JdbcTransaction.(UUID) -> T): T {
+    val branchId = uuid("id")
     staffFor(db, clock, branchId, manager = true)
     return db.reading { block(branchId) }
 }
@@ -75,7 +79,7 @@ fun Route.scheduleRoutes(db: Db, clock: Clock) {
     route("/staff/branches/{id}") {
         put("/opening-hours/{dow}") {
             val body = call.receive<HoursBody>()
-            val day = DayOfWeek.of(call.long("dow").toInt())
+            val day = DayOfWeek.of(call.int("dow"))
             val hours = Hours(LocalTime.parse(body.open), LocalTime.parse(body.close))
             call.write(db, clock) {
                 putOpeningHours(day, hours)
@@ -91,7 +95,7 @@ fun Route.scheduleRoutes(db: Db, clock: Clock) {
             call.respond(HttpStatusCode.Created, IdBody(id))
         }
         delete("/closures/{closure}") {
-            val closureId = call.long("closure")
+            val closureId = call.uuid("closure")
             call.write(db, clock) {
                 removeClosure(closureId)
                 reconcile(clock.instant())
@@ -123,7 +127,7 @@ private fun Route.scheduleReads(db: Db, clock: Clock) {
         call.respond(call.manage(db, clock) { branch -> advisorsOf(branch) })
     }
     get("/advisors/{advisor}/shifts") {
-        val advisorId = call.long("advisor")
+        val advisorId = call.uuid("advisor")
         val window = call.window()
         call.respond(
             call.manage(db, clock) { branch ->
@@ -141,7 +145,7 @@ private fun Route.scheduleReads(db: Db, clock: Clock) {
     }
 }
 
-private fun advisorsOf(branchId: Long): List<AdvisorView> {
+private fun advisorsOf(branchId: UUID): List<AdvisorView> {
     val advisors = Advisors.selectAll().where { Advisors.branchId eq branchId }.orderBy(Advisors.id).toList()
     val skills = AdvisorSkills.selectAll()
         .where { AdvisorSkills.advisorId inList advisors.map { it[Advisors.id] } }
@@ -156,7 +160,7 @@ private fun Route.advisorRoutes(db: Db, clock: Clock) {
     route("/advisors/{advisor}") {
         post("/shifts") {
             val body = call.receive<SpanBody>()
-            val advisorId = call.long("advisor")
+            val advisorId = call.uuid("advisor")
             val kind = ShiftKind.valueOf(body.kind)
             val id = call.write(db, clock) {
                 addShift(advisorId, body.span(), kind).also { reconcile(clock.instant(), advisorId) }
@@ -164,8 +168,8 @@ private fun Route.advisorRoutes(db: Db, clock: Clock) {
             call.respond(HttpStatusCode.Created, IdBody(id))
         }
         delete("/shifts/{shift}") {
-            val advisorId = call.long("advisor")
-            val shiftId = call.long("shift")
+            val advisorId = call.uuid("advisor")
+            val shiftId = call.uuid("shift")
             call.write(db, clock) {
                 removeShift(advisorId, shiftId)
                 reconcile(clock.instant(), advisorId)
@@ -173,8 +177,8 @@ private fun Route.advisorRoutes(db: Db, clock: Clock) {
             call.respond(HttpStatusCode.NoContent)
         }
         put("/skills/{skill}") {
-            val advisorId = call.long("advisor")
-            val skillId = call.long("skill")
+            val advisorId = call.uuid("advisor")
+            val skillId = call.uuid("skill")
             call.write(db, clock) {
                 grantSkill(advisorId, skillId)
                 reconcile(clock.instant(), advisorId)
@@ -182,8 +186,8 @@ private fun Route.advisorRoutes(db: Db, clock: Clock) {
             call.respond(HttpStatusCode.NoContent)
         }
         delete("/skills/{skill}") {
-            val advisorId = call.long("advisor")
-            val skillId = call.long("skill")
+            val advisorId = call.uuid("advisor")
+            val skillId = call.uuid("skill")
             call.write(db, clock) {
                 revokeSkill(advisorId, skillId)
                 reconcile(clock.instant(), advisorId)
@@ -192,7 +196,7 @@ private fun Route.advisorRoutes(db: Db, clock: Clock) {
         }
         put("/active") {
             val body = call.receive<ActiveBody>()
-            val advisorId = call.long("advisor")
+            val advisorId = call.uuid("advisor")
             call.write(db, clock) {
                 setActive(advisorId, body.active)
                 reconcile(clock.instant(), advisorId)

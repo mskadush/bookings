@@ -3,14 +3,14 @@ import { onMounted, ref, watch } from 'vue'
 import { addClosure, addLeave, advisors, closures, removeClosure, removeLeave, shifts } from './api'
 import type { Advisor, Closure, Shift } from './api'
 
-const props = defineProps<{ branch: number }>()
+const props = defineProps<{ branch: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const DAY = 86_400_000
 const win = () => ({ from: new Date().toISOString(), to: new Date(Date.now() + 30 * DAY).toISOString() })
 const closureList = ref<Closure[]>([])
 const advisorList = ref<Advisor[]>([])
 const leave = ref<Shift[]>([])
-const advisor = ref<number>()
+const advisor = ref<string>()
 const from = ref('')
 const to = ref('')
 const reason = ref('')

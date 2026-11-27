@@ -2,19 +2,19 @@ import { API } from './env'
 import { token } from './auth'
 
 export type Booking = {
-  id: number; advisorId: number; typeId: number; start: string; end: string; status: string; version: number
+  id: string; advisorId: string; typeId: string; start: string; end: string; status: string; version: number
 }
 
 const headers = () => ({ Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' })
 
-export async function calendar(branch: number): Promise<Booking[]> {
+export async function calendar(branch: string): Promise<Booking[]> {
   const r = await fetch(`${API}/staff/branches/${branch}/calendar`, { headers: headers() })
   if (!r.ok) throw new Error(`calendar: ${r.status}`)
   return r.json()
 }
 
 /** POST with the version the staff member read; 409 means someone changed it first. Returns true on success. */
-export async function act(id: number, what: 'cancel' | { status: 'COMPLETED' | 'NO_SHOW' }, version: number) {
+export async function act(id: string, what: 'cancel' | { status: 'COMPLETED' | 'NO_SHOW' }, version: number) {
   const path = what === 'cancel' ? 'cancel' : 'status'
   const body = what === 'cancel' ? { version } : { version, status: what.status }
   const r = await fetch(`${API}/staff/bookings/${id}/${path}`, { method: 'POST', headers: headers(), body: JSON.stringify(body) })
@@ -23,7 +23,7 @@ export async function act(id: number, what: 'cancel' | { status: 'COMPLETED' | '
   return true
 }
 
-export type Assignment = { branchId: number; role: string }
+export type Assignment = { branchId: string; role: string }
 
 /** The caller's staff assignments valid today, ordered by branch. */
 export async function me(): Promise<Assignment[]> {
@@ -33,9 +33,9 @@ export async function me(): Promise<Assignment[]> {
 }
 
 /** Manager schedule reads and writes. The ids of items to remove come from the list routes. */
-export type Closure = { id: number; from: string; to: string; reason: string }
-export type Advisor = { id: number; name: string; active: boolean; skills: number[] }
-export type Shift = { id: number; kind: 'SHIFT' | 'LEAVE'; from: string; to: string }
+export type Closure = { id: string; from: string; to: string; reason: string }
+export type Advisor = { id: string; name: string; active: boolean; skills: string[] }
+export type Shift = { id: string; kind: 'SHIFT' | 'LEAVE'; from: string; to: string }
 
 async function read<T>(path: string, win: { from: string; to: string }): Promise<T> {
   const q = new URLSearchParams(win)
@@ -43,26 +43,26 @@ async function read<T>(path: string, win: { from: string; to: string }): Promise
   if (!r.ok) throw new Error(`${path}: ${r.status}`)
   return r.json()
 }
-export const closures = (branch: number, win: { from: string; to: string }) => read<Closure[]>(`${branch}/closures`, win)
-export const advisors = async (branch: number): Promise<Advisor[]> => {
+export const closures = (branch: string, win: { from: string; to: string }) => read<Closure[]>(`${branch}/closures`, win)
+export const advisors = async (branch: string): Promise<Advisor[]> => {
   const r = await fetch(`${API}/staff/branches/${branch}/advisors`, { headers: headers() })
   if (!r.ok) throw new Error(`advisors: ${r.status}`)
   return r.json()
 }
-export const shifts = (branch: number, advisor: number, win: { from: string; to: string }) =>
+export const shifts = (branch: string, advisor: string, win: { from: string; to: string }) =>
   read<Shift[]>(`${branch}/advisors/${advisor}/shifts`, win)
 
-async function send(method: string, path: string, body?: unknown): Promise<{ id: number } | null> {
+async function send(method: string, path: string, body?: unknown): Promise<{ id: string } | null> {
   const r = await fetch(`${API}/staff/branches/${path}`, {
     method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`)
   return r.status === 201 ? r.json() : null
 }
-export const addClosure = (branch: number, from: string, to: string, reason: string) =>
+export const addClosure = (branch: string, from: string, to: string, reason: string) =>
   send('POST', `${branch}/closures`, { from, to, reason }).then((r) => r!.id)
-export const removeClosure = (branch: number, id: number) => send('DELETE', `${branch}/closures/${id}`)
-export const addLeave = (branch: number, advisor: number, from: string, to: string) =>
+export const removeClosure = (branch: string, id: string) => send('DELETE', `${branch}/closures/${id}`)
+export const addLeave = (branch: string, advisor: string, from: string, to: string) =>
   send('POST', `${branch}/advisors/${advisor}/shifts`, { from, to, kind: 'LEAVE' }).then((r) => r!.id)
-export const removeLeave = (branch: number, advisor: number, id: number) =>
+export const removeLeave = (branch: string, advisor: string, id: string) =>
   send('DELETE', `${branch}/advisors/${advisor}/shifts/${id}`)

@@ -7,8 +7,8 @@ bad=$(docker compose -f "$ROOT/compose.yaml" ps --format '{{.Service}} {{.Health
 "$HERE/reset.sh" >/dev/null
 tok=$("$HERE/tokens.sh" customer 1 "smoke-$RUN"); sub=$(jwt_sub "$tok")
 [ -n "$sub" ] && [ "$sub" != "client_credentials" ] || fail "token has no usable sub"
-T=$(type_id 'Mortgage 30 min')
-s=$(confirm_once "$tok" "$(confirm_body 1 "$T" "$(slot_start "$(next_weekday 2)" 10:00)")")
+T=$(type_id 'Mortgage 30 min'); load_branches
+s=$(confirm_once "$tok" "$(confirm_body "${BRANCHES[0]}" "$T" "$(slot_start "$(next_weekday 2)" 10:00)")")
 [ "$s" = 201 ] || fail "confirm returned $s"
 for _ in $(seq 30); do [ "$(mail_count)" -ge 1 ] && break; sleep 1; done
 [ "$(mail_count)" -eq 1 ] || fail "emails in WireMock: $(mail_count)"

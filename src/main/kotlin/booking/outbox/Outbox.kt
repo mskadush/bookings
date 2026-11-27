@@ -25,6 +25,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import kotlin.math.min
 
 private const val BATCH = 50
@@ -39,7 +40,7 @@ private const val PRUNE_DAYS = 30L
 /** Where and as whom mail goes: the SendGrid base URL, API key and sender address. */
 class MailConfig(val baseUrl: String, val apiKey: String, val from: String)
 
-private class Pending(val id: Long, val event: String, val start: Instant, val email: String, val attempts: Int)
+private class Pending(val id: UUID, val event: String, val start: Instant, val email: String, val attempts: Int)
 
 private val SUBJECTS = mapOf(
     "CONFIRMED" to "Your booking is confirmed",

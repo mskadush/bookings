@@ -5,12 +5,15 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private val LONDON = ZoneId.of("Europe/London")
+private val ONE = UUID.randomUUID()
+private val TWO = UUID.randomUUID()
 private val WINTER = LocalDate.of(2030, 1, 8)
 private val EARLY: Instant = Instant.parse("2030-01-01T00:00:00Z")
 private val HALF_HOUR = Duration.ofMinutes(30)
@@ -21,7 +24,7 @@ private fun t(h: Int, m: Int = 0): Instant = WINTER.atTime(h, m).atZone(LONDON).
 private fun span(from: Instant, to: Instant) = Span(from, to)
 
 private fun advisor(
-    id: Long = 1,
+    id: UUID = ONE,
     shift: Span = span(t(9), t(17)),
     leave: List<Span> = emptyList(),
     booked: List<Span> = emptyList(),
@@ -59,9 +62,9 @@ class FreeTimesTest {
 
     @Test
     fun `a start is free if any advisor is free`() {
-        val busy = advisor(1, booked = listOf(span(t(10), t(11))))
-        assertTrue(t(10) in day(busy, advisor(2)).freeStarts(HOUR, EARLY))
-        assertFalse(t(10) in day(busy, advisor(2, booked = listOf(span(t(10), t(10, 30))))).freeStarts(HOUR, EARLY))
+        val busy = advisor(ONE, booked = listOf(span(t(10), t(11))))
+        assertTrue(t(10) in day(busy, advisor(TWO)).freeStarts(HOUR, EARLY))
+        assertFalse(t(10) in day(busy, advisor(TWO, booked = listOf(span(t(10), t(10, 30))))).freeStarts(HOUR, EARLY))
     }
 
     @Test
@@ -72,7 +75,7 @@ class FreeTimesTest {
 
     @Test
     fun `a closure removes overlapping starts for every advisor`() {
-        val d = day(advisor(1), advisor(2), closures = listOf(span(t(12), t(13))))
+        val d = day(advisor(ONE), advisor(TWO), closures = listOf(span(t(12), t(13))))
         val starts = d.freeStarts(HOUR, EARLY)
         assertFalse(t(11, 30) in starts || t(12) in starts || t(12, 30) in starts)
         assertTrue(t(11) in starts && t(13) in starts)

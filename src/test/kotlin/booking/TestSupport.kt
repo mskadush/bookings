@@ -67,7 +67,7 @@ fun Connection.update(sql: String, vararg args: Comparable<*>): Int =
 /** One pooled connection in autocommit mode. */
 fun <T> Db.read(block: (Connection) -> T): T = ds.connection.use(block)
 
-fun Db.insert(sql: String, vararg args: Comparable<*>): Long = read { c -> c.query(sql, *args) { it.getLong(1) }.single() }
+fun Db.insert(sql: String, vararg args: Comparable<*>): UUID = read { c -> c.query(sql, *args) { it.getObject(1, UUID::class.java) }.single() }
 
 fun Db.count(sql: String, vararg args: Comparable<*>): Int = read { c -> c.query(sql, *args) { it.getInt(1) }.single() }
 
@@ -81,7 +81,7 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
     val skillId = db.insert("INSERT INTO skill (name) VALUES (?) RETURNING id", "skill-" + UUID.randomUUID())
     val typeId = type(30)
     val type60Id = type(60)
-    val advisorId: Long
+    val advisorId: UUID
 
     init {
         for (d in 1..7) {
@@ -100,7 +100,8 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
     fun at(day: LocalDate, hour: Int, minute: Int = 0): Instant = day.atTime(hour, minute).atZone(zone).toInstant()
 
     /** A new advisor with the skill and a 09:00-17:00 shift on [TUESDAY]. */
-    fun advisor(): Long {
+    fun advisor(): UUID {
+        Thread.sleep(2) // advisors are tried in id order, and a UUIDv7 only orders across milliseconds
         val id = db.insert(
             "INSERT INTO advisor (branch_id, staff_subject) VALUES (?, ?) RETURNING id", branchId, "s-" + UUID.randomUUID(),
         )
@@ -109,29 +110,29 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
         return id
     }
 
-    fun shift(advisor: Long, from: Instant, to: Instant, kind: String): Long = db.insert(
+    fun shift(advisor: UUID, from: Instant, to: Instant, kind: String): UUID = db.insert(
         "INSERT INTO advisor_shift (advisor_id, period, kind) VALUES (?, tstzrange(?, ?, '[)'), ?) RETURNING id",
         advisor, from, to, kind,
     )
 
-    fun closure(from: Instant, to: Instant): Long = db.insert(
+    fun closure(from: Instant, to: Instant): UUID = db.insert(
         "INSERT INTO closure (branch_id, period, reason) VALUES (?, tstzrange(?, ?, '[)'), 'test') RETURNING id",
         branchId, from, to,
     )
 
-    fun customer(): Long = db.insert(
+    fun customer(): UUID = db.insert(
         "INSERT INTO customer (external_subject, email) VALUES (?, 'c@example.com') RETURNING id", "c-" + UUID.randomUUID(),
     )
 
     /** Inserts a booking row directly, so constraint tests skip the confirm checks. */
     fun book(
-        customer: Long,
-        advisor: Long,
+        customer: UUID,
+        advisor: UUID,
         from: Instant,
         to: Instant,
         status: String = "CONFIRMED",
         day: LocalDate = TUESDAY,
-    ): Long = db.insert(
+    ): UUID = db.insert(
         """INSERT INTO booking (customer_id, advisor_id, branch_id, type_id, period, local_date, status)
            VALUES (?, ?, ?, ?, tstzrange(?, ?, '[)'), ?, ?) RETURNING id""",
         customer, advisor, branchId, typeId, from, to, day, status,

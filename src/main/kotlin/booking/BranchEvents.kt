@@ -9,6 +9,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
 import java.util.Properties
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
@@ -27,7 +28,7 @@ private val LOG = System.getLogger("booking.events")
  * after any failure. Every reopen sends a RESYNC event to all streams: NOTIFY is not durable, so clients refetch.
  */
 class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
-    private val flows = ConcurrentHashMap<Long, MutableSharedFlow<String>>()
+    private val flows = ConcurrentHashMap<UUID, MutableSharedFlow<String>>()
 
     @Volatile private var running = true
 
@@ -40,13 +41,13 @@ class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
     }
 
     /** The payloads of one branch: NOTIFY payloads, and RESYNC after a reconnect. */
-    fun events(branchId: Long): Flow<String> = flow(branchId).asSharedFlow()
+    fun events(branchId: UUID): Flow<String> = flow(branchId).asSharedFlow()
 
     override fun close() {
         running = false
     }
 
-    private fun flow(branchId: Long) = flows.computeIfAbsent(branchId) {
+    private fun flow(branchId: UUID) = flows.computeIfAbsent(branchId) {
         MutableSharedFlow(extraBufferCapacity = BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     }
 
@@ -76,7 +77,7 @@ class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
     private fun listen() {
         open().use { c ->
             val pg = c.unwrap(PGConnection::class.java)
-            val known = HashSet<Long>()
+            val known = HashSet<UUID>()
             sync(c, known)
             listening = true
             flows.values.forEach { it.tryEmit(RESYNC) }
@@ -84,21 +85,21 @@ class BranchEvents(private val cfg: DbConfig) : AutoCloseable {
                 val got = pg.getNotifications(POLL_MILLIS)
                 if (got.isNullOrEmpty()) sync(c, known)
                 got?.forEach { n ->
-                    n.name.removePrefix("branch_").toLongOrNull()?.let { flow(it).tryEmit(n.parameter) }
+                    flow(UUID.fromString(n.name.removePrefix("branch_"))).tryEmit(n.parameter)
                 }
             }
         }
     }
 
     // On a demoted primary the connection stays up but LISTEN is useless: leave so the next connect finds the primary.
-    private fun sync(c: Connection, known: MutableSet<Long>) {
+    private fun sync(c: Connection, known: MutableSet<UUID>) {
         c.createStatement().use { st ->
             val recovering = st.executeQuery("SELECT pg_is_in_recovery()").use { it.next() && it.getBoolean(1) }
             if (recovering) throw SQLException("not the primary")
             val ids = st.executeQuery("SELECT id FROM branch").use { rs ->
-                generateSequence { if (rs.next()) rs.getLong(1) else null }.toList()
+                generateSequence { if (rs.next()) rs.getObject(1, UUID::class.java) else null }.toList()
             }
-            ids.filter { known.add(it) }.forEach { st.execute("LISTEN branch_$it") }
+            ids.filter { known.add(it) }.forEach { st.execute("LISTEN \"branch_$it\"") }
         }
     }
 }

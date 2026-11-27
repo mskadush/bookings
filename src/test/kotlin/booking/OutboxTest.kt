@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -116,7 +117,7 @@ class OutboxTest {
         rows(1)
         val dead = db.ds.connection
         dead.autoCommit = false
-        dead.query("SELECT id FROM outbox WHERE sent_at IS NULL FOR UPDATE") { it.getLong(1) }
+        dead.query("SELECT id FROM outbox WHERE sent_at IS NULL FOR UPDATE") { it.getObject(1, UUID::class.java) }
         assertEquals(0, OutboxWorker(db, mail).runOnce())
         assertEquals(0, fake.requests.size)
         dead.rollback()

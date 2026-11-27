@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.TestInstance
 import java.time.DayOfWeek
 import java.time.LocalTime
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -121,6 +122,6 @@ class BranchLockTest {
 
     @Test
     fun `an unknown branch is not found`() {
-        assertFailsWith<ApiError> { db.inBranchTx(-1, LockMode.SHARED) { } }
+        assertFailsWith<ApiError> { db.inBranchTx(UUID.randomUUID(), LockMode.SHARED) { } }
     }
 }

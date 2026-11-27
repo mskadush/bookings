@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 
 private const val HORIZON_DAYS = 3650L
 private const val NEARBY_STARTS = 3
@@ -16,16 +17,16 @@ private const val NEARBY_STARTS = 3
  * A booking whose advisor can no longer take it moves to another advisor of the branch at the same time
  * (ADVISOR_CHANGED). If the branch is closed then, it moves to the nearest free time that day (RESCHEDULED).
  * Otherwise it is cancelled. Bookings still valid are skipped, so a rerun changes nothing and writes no rows.
- * Narrow it with [advisorId] (0 is every advisor) and [within]. Returns how many bookings changed.
+ * Narrow it with [advisorId] (null is every advisor) and [within]. Returns how many bookings changed.
  */
 fun BranchTx.reconcile(
     now: Instant,
-    advisorId: Long = 0,
+    advisorId: UUID? = null,
     within: Span = Span(now, now.plus(Duration.ofDays(HORIZON_DAYS))),
 ): Int {
     val branch = branchInfo(branchId)
-    val days = HashMap<Pair<Long, String>, DayData>()
-    val anyAdvisor = if (advisorId == 0L) Op.TRUE else Bookings.advisorId eq advisorId
+    val days = HashMap<Pair<UUID, String>, DayData>()
+    val anyAdvisor = if (advisorId == null) Op.TRUE else Bookings.advisorId eq advisorId
     val rows = BOOKING_ROWS.selectAll()
         .where {
             (Bookings.branchId eq branchId) and (Bookings.status eq "CONFIRMED") and anyAdvisor and

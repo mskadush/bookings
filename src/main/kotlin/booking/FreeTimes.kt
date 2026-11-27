@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 
 private const val STEP_MINUTES = 30L
 private val STEP: Duration = Duration.ofMinutes(STEP_MINUTES)
@@ -33,7 +34,7 @@ data class Hours(val open: LocalTime, val close: LocalTime) {
 }
 
 /** One advisor's working spans, leave and bookings for the day. */
-data class AdvisorDay(val id: Long, val shifts: List<Span>, val leave: List<Span>, val booked: List<Span>)
+data class AdvisorDay(val id: UUID, val shifts: List<Span>, val leave: List<Span>, val booked: List<Span>)
 
 /** The bank's lead time and booking window. */
 data class Rules(val windowDays: Int, val minLead: Duration)
@@ -54,7 +55,7 @@ fun DayData.openSpan(): Span? = hours?.let {
 }
 
 /** Advisors free for the whole slot, in id order. */
-fun DayData.freeAdvisors(slot: Span): List<Long> =
+fun DayData.freeAdvisors(slot: Span): List<UUID> =
     if (closures.any { it.overlaps(slot) }) {
         emptyList()
     } else {

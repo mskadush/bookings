@@ -25,6 +25,7 @@ import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 import java.util.Date
+import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -82,7 +83,7 @@ class AuthTest {
     @AfterAll
     fun stop() = jwksServer.stop(0)
 
-    private fun assign(subject: String, branchId: Long, role: String, from: String = "2029-01-01", to: String = "2031-01-01") {
+    private fun assign(subject: String, branchId: UUID, role: String, from: String = "2029-01-01", to: String = "2031-01-01") {
         db.exec(
             "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) VALUES (?, ?, ?::date, ?::date, ?)",
             subject, branchId, from, to, role,
@@ -178,8 +179,8 @@ class AuthTest {
         val res = client.get("/staff/me") { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("me-user")}") }
         assertEquals(HttpStatusCode.OK, res.status)
         val got = Json.parseToJsonElement(res.bodyAsText()).jsonArray.map {
-            it.jsonObject["branchId"]!!.jsonPrimitive.content.toLong() to it.jsonObject["role"]!!.jsonPrimitive.content
+            it.jsonObject["branchId"]!!.jsonPrimitive.content.let(UUID::fromString) to it.jsonObject["role"]!!.jsonPrimitive.content
         }
-        assertEquals(listOf(f.branchId to "staff", elsewhere.branchId to "manager").sortedBy { it.first }, got)
+        assertEquals(setOf(f.branchId to "staff", elsewhere.branchId to "manager"), got.toSet())
     }
 }

@@ -12,7 +12,7 @@ const rows = ref<Booking[]>([])
 const msg = ref('')
 const ac = new AbortController()
 const branches = ref<Assignment[]>([])
-const branch = ref(0)
+const branch = ref('')
 const role = ref('')
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { timeStyle: 'short' })

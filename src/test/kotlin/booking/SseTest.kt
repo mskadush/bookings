@@ -80,7 +80,7 @@ class SseTest {
                 val a = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeout(WAIT) { one.events(f.branchId).first { "CONFIRMED" in it } } }
                 val b = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeout(WAIT) { two.events(f.branchId).first { "CONFIRMED" in it } } }
                 val view = confirm(1, 10)
-                assertTrue("\"bookingId\":${view.id}" in a.await())
+                assertTrue("\"bookingId\":\"${view.id}\"" in a.await())
                 assertEquals(a.await(), b.await())
             }
         }
@@ -124,9 +124,9 @@ class SseTest {
                 assertTrue(seen(text), "no '$text' in $lines")
             }
             // Pings prove the server's LISTEN connection is up before the real change is made.
-            await("PING") { db.insert("SELECT 1 FROM pg_notify(?, ?)", "branch_${g.branchId}", """{"event":"PING"}""") }
+            await("PING") { db.count("SELECT 1 FROM pg_notify(?, ?)", "branch_${g.branchId}", """{"event":"PING"}""") }
             val view = db.confirm(CLOCK, caller(5), ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10).toString()))
-            await("\"bookingId\":${view.id}")
+            await("\"bookingId\":\"${view.id}\"")
             assertTrue(lines.first { "bookingId" in it }.startsWith("data: "))
             response.body().close()
         } finally {

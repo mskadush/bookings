@@ -19,7 +19,7 @@ Source: `App.kt:47`, `Availability.kt:109`, `Confirm.kt:142`, `ChangeRoutes.kt:3
 |---|---|---|
 | 400 | `{"error":"bad_request"}` | Bad number, date, instant or enum, and a malformed or incomplete JSON body (`App.kt`) |
 | 400 | `{"error":"unknown_reference"}` | A write names an id that does not exist (foreign key violation, SQLSTATE 23503), e.g. an unknown skill |
-| 400 | `{"error":"bad_<name>"}` | Path or query number missing or not numeric (`App.kt:31`); `bad_status` for a status other than COMPLETED/NO_SHOW |
+| 400 | `{"error":"bad_<name>"}` | Path or query id missing or not a UUID (`App.kt:31`); `bad_status` for a status other than COMPLETED/NO_SHOW |
 | 401 | Ktor default (no JSON) | Missing, malformed or unverifiable token, wrong issuer, or wrong audience |
 | 401 | `{"error":"bad_token"}` | Token verified but `sub`/`email` (customer) or `sub` (staff) missing |
 | 403 | `{"error":"no_staff_role"}`, `not_assigned`, `manager_only` | See auth column |

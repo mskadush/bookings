@@ -3,6 +3,7 @@ package booking
 import io.ktor.http.HttpStatusCode
 import java.time.Clock
 import java.time.ZoneOffset
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -21,7 +22,7 @@ class ChangeTest {
         assertEquals(code, e.code)
     }
 
-    private fun events(id: Long, event: String) =
+    private fun events(id: UUID, event: String) =
         db.count("SELECT count(*) FROM outbox WHERE booking_id = ? AND event = ?", id, event)
 
     @Test

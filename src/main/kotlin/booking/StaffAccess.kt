@@ -1,3 +1,5 @@
+@file:UseSerializers(UuidSerializer::class)
+
 package booking
 
 import io.ktor.http.HttpStatusCode
@@ -8,6 +10,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -17,6 +20,7 @@ import org.jetbrains.exposed.v1.jdbc.select
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.UUID
 
 private val STAFF_ROLES = setOf("staff", "manager")
 
@@ -36,7 +40,7 @@ private fun ApplicationCall.staffSubject(): String {
  *
  * Callers pass the branch loaded from the booking, never one the client sent. [manager] needs the manager role.
  */
-suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: Long, manager: Boolean = false): Staff {
+suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: UUID, manager: Boolean = false): Staff {
     val subject = staffSubject()
     val role = db.reading {
         val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
@@ -54,7 +58,7 @@ suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: Long, manag
 
 /** One branch the caller works at today, with the role the assignment gives. */
 @Serializable
-class Assignment(val branchId: Long, val role: String)
+class Assignment(val branchId: UUID, val role: String)
 
 /** `GET /staff/me`: the caller's assignments valid today, so the staff app never reads them from the token. */
 fun Route.staffMeRoute(db: Db, clock: Clock) {

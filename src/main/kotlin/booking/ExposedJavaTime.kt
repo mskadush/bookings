@@ -8,7 +8,8 @@ import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
-// Replaced by org.jetbrains.exposed:exposed-java-time (timestampWithTimeZone, date, time). Delete this file when that module is added.
+// Replaced by org.jetbrains.exposed:exposed-java-time (timestampWithTimeZone, date, time).
+// Delete this file when that module is added.
 
 private fun instantFromDb(value: Any): Instant = when (value) {
     is Instant -> value

@@ -3,9 +3,12 @@ package booking
 import org.junit.jupiter.api.TestInstance
 import java.sql.SQLException
 import java.time.Instant
+import java.util.UUID
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 private const val EXCLUSION = "23P01"
 private const val UNIQUE = "23505"
@@ -25,7 +28,15 @@ class MigrationsTest {
     fun `seed and rerun are applied once`() {
         assertEquals(50, db.count("SELECT count(*) FROM branch WHERE name LIKE 'Branch %'"))
         db.migrate()
-        assertEquals(3, db.count("SELECT count(*) FROM schema_migration"))
+        assertEquals(4, db.count("SELECT count(*) FROM schema_migration"))
+    }
+
+    @Test
+    fun `uuidv7 makes a version 7 RFC variant id from the current time`() {
+        val id = db.read { c -> c.query("SELECT uuidv7()") { it.getObject(1, UUID::class.java) }.single() }
+        assertEquals(7, id.version())
+        assertEquals(2, id.variant())
+        assertTrue(abs((id.mostSignificantBits ushr 16) - System.currentTimeMillis()) < 60_000)
     }
 
     @Test

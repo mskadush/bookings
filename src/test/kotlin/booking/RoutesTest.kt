@@ -23,6 +23,7 @@ import org.junit.jupiter.api.TestInstance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import java.util.UUID
 
 private val ALGORITHM = Algorithm.HMAC256("test-secret")
 
@@ -68,13 +69,13 @@ class RoutesTest {
         val confirm = client.post("/bookings") {
             header(HttpHeaders.Authorization, "Bearer $customer")
             contentType(ContentType.Application.Json)
-            setBody("""{"branchId":${f.branchId},"typeId":${f.typeId},"start":"${f.at(TUESDAY, 9)}"}""")
+            setBody("""{"branchId":"${f.branchId}","typeId":"${f.typeId}","start":"${f.at(TUESDAY, 9)}"}""")
         }
         assertEquals(HttpStatusCode.Created, confirm.status)
         val again = client.post("/bookings") {
             header(HttpHeaders.Authorization, "Bearer $customer")
             contentType(ContentType.Application.Json)
-            setBody("""{"branchId":${f.branchId},"typeId":${f.typeId},"start":"${f.at(TUESDAY, 9)}"}""")
+            setBody("""{"branchId":"${f.branchId}","typeId":"${f.typeId}","start":"${f.at(TUESDAY, 9)}"}""")
         }
         assertEquals(HttpStatusCode.Created, again.status)
         assertEquals(confirm.bodyAsText(), again.bodyAsText())
@@ -91,7 +92,7 @@ class RoutesTest {
         suspend fun post(who: String) = client.post("/bookings") {
             header(HttpHeaders.Authorization, "Bearer $who")
             contentType(ContentType.Application.Json)
-            setBody("""{"branchId":${f.branchId},"typeId":${f.typeId},"start":"${f.at(TUESDAY, 15)}"}""")
+            setBody("""{"branchId":"${f.branchId}","typeId":"${f.typeId}","start":"${f.at(TUESDAY, 15)}"}""")
         }
         assertEquals(HttpStatusCode.Created, post(token("customer", "first")).status)
         val second = post(other)
@@ -124,7 +125,7 @@ class RoutesTest {
 
     @Test
     fun `branches are listed by skill, ten at a time`() = app {
-        val seeded = db.read { c -> c.query("SELECT id FROM skill WHERE name = 'Mortgage'") { it.getLong(1) }.single() }
+        val seeded = db.read { c -> c.query("SELECT id FROM skill WHERE name = 'Mortgage'") { it.getObject(1, UUID::class.java) }.single() }
         val page = client.get("/branches?skill=$seeded") { header(HttpHeaders.Authorization, "Bearer $customer") }
         assertEquals(10, Json.parseToJsonElement(page.bodyAsText()).jsonArray.size)
     }
@@ -173,7 +174,7 @@ class RoutesTest {
 
     @Test
     fun `an unknown skill id is 400, not a server error`() = app {
-        val res = putJson("/staff/branches/${f.branchId}/advisors/${f.advisorId}/skills/999999", "{}")
+        val res = putJson("/staff/branches/${f.branchId}/advisors/${f.advisorId}/skills/${UUID.randomUUID()}", "{}")
         assertEquals(HttpStatusCode.BadRequest, res.status)
         assertEquals("unknown_reference", Json.parseToJsonElement(res.bodyAsText()).jsonObject["error"]!!.jsonPrimitive.content)
     }
@@ -196,12 +197,12 @@ class RoutesTest {
         val closures = get("$base/closures?$window", "read-boss")
         assertEquals(HttpStatusCode.OK, closures.status)
         val first = Json.parseToJsonElement(closures.bodyAsText()).jsonArray.single().jsonObject
-        assertEquals(closure, first["id"]!!.jsonPrimitive.content.toLong())
+        assertEquals(closure, first["id"]!!.jsonPrimitive.content.let(UUID::fromString))
         assertEquals(g.at(TUESDAY, 12).toString(), first["from"]!!.jsonPrimitive.content)
 
         val advisors = Json.parseToJsonElement(get("$base/advisors", "read-boss").bodyAsText()).jsonArray.single().jsonObject
-        assertEquals(g.advisorId, advisors["id"]!!.jsonPrimitive.content.toLong())
-        assertEquals(listOf(g.skillId), advisors["skills"]!!.jsonArray.map { it.jsonPrimitive.content.toLong() })
+        assertEquals(g.advisorId, advisors["id"]!!.jsonPrimitive.content.let(UUID::fromString))
+        assertEquals(listOf(g.skillId), advisors["skills"]!!.jsonArray.map { it.jsonPrimitive.content.let(UUID::fromString) })
 
         val shifts = get("$base/advisors/${g.advisorId}/shifts?$window", "read-boss")
         assertEquals(HttpStatusCode.OK, shifts.status)

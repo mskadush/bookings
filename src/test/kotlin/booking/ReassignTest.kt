@@ -2,6 +2,7 @@ package booking
 
 import io.ktor.http.HttpStatusCode
 import java.time.Instant
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -13,20 +14,20 @@ class ReassignTest {
     private fun book(f: Fixture, hour: Int, n: Int = 0) =
         db.confirm(CLOCK, caller(n), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, hour).toString()))
 
-    private fun outbox(id: Long, event: String) =
+    private fun outbox(id: UUID, event: String) =
         db.count("SELECT count(*) FROM outbox WHERE booking_id = ? AND event = ?", id, event)
 
-    private fun status(id: Long) = db.read { c ->
+    private fun status(id: UUID) = db.read { c ->
         c.query("SELECT status, advisor_id, version, lower(period) FROM booking WHERE id = ?", id) {
-            listOf(it.getString(1), it.getLong(2), it.getInt(3), it.getTimestamp(4).toInstant())
+            listOf(it.getString(1), it.getObject(2, UUID::class.java), it.getInt(3), it.getTimestamp(4).toInstant())
         }.single()
     }
 
-    private fun reassign(f: Fixture, advisor: Long) = db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
+    private fun reassign(f: Fixture, advisor: UUID) = db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
         reconcile(NOW, advisor)
     }
 
-    private fun leave(f: Fixture, advisor: Long, from: Int, to: Int) = db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
+    private fun leave(f: Fixture, advisor: UUID, from: Int, to: Int) = db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
         val span = Span(f.at(TUESDAY, from), f.at(TUESDAY, to))
         addShift(advisor, span, ShiftKind.LEAVE)
         reconcile(NOW, advisor)
