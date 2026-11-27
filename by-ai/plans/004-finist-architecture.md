@@ -2,7 +2,7 @@
 
 **Created**: 2026-11-27 (rebased onto `experiment/tier-1` c41ec5a: models already split into `booking/models`)
 **Supersedes**: none (extends 001-tier-1; behaviour of the confirm transaction, outbox and failover is unchanged)
-**Status**: plan only. No code is written. Held work until the code is done and landed as one commit on `review`.
+**Status**: plan only. No code is written. Q1-Q12 are decided (see "Decisions"). Held work until the code is done and landed as one commit on `review`.
 
 ## Alignment
 
@@ -28,12 +28,21 @@ Out of scope: tiers 2 and 3, any behaviour change to booking rules, the Patroni/
 
 ## Reading of the framework-kernel rule
 
-`framework-kernel` allows the library (`za.skadush.framework:framework`) only if the build never *requires* it, and forbids
-copying its source. The library also cannot be added here on its own terms: its `api` surface carries Mongo, Micrometer and
-HOCON types (`EventDispatcher` takes a Mongo `ClientSession`), it is compiled for Kotlin 2.3 while Tier 1 is on 2.4.21, and
-Tier 1 holds "minimal dependencies". So the mode is **3, re-implement from the documented shapes**: a small
-`platform/framework/` package written fresh here (no copy of kernel source, no booking vocabulary in it), keeping the
-reference's names and signatures so a later switch to mode 1 or 2 is an import change. Open question Q1 confirms this.
+`framework-kernel` has three consumption modes. Q1 chose **mode 1, library dependency**: Tier 1 depends on
+`za.skadush.framework:framework` 0.9.0 from GitHub Packages and uses its `RequestContext`, `ModulithException`,
+`Paginator`, `PageResponse`, `ConfigLoader`, `Access` verbs, `ErrorMapping`, describe DSL and authorizer types. Nothing is
+re-implemented and no `platform/framework/` package exists. The rule "never a required build dependency" is consciously
+waived because the user chose this route.
+
+Risks, all handled in step 1:
+
+- The library is compiled for Kotlin 2.3 and Tier 1 is on 2.4.21. Step 1 compiles against it first.
+- Its `api` surface is Mongo-bound (`EventDispatcher` takes a Mongo `ClientSession`) and carries Micrometer and HOCON types.
+  Step 1 lists what it drags in transitively (`dependencies` report) and excludes Mongo; Tier 1 stays Postgres.
+- The build now needs GitHub Packages access. No credentials exist on this box yet and `gh` is not installed, so the
+  gatekeeper needs `gh.user` / `gh.token` (or `GH_PACKAGES_USER` / `GH_PACKAGES_TOKEN`) before step 1 can resolve anything.
+- Where the library lacks a shape the plan names (a Postgres-side helper, a slim `Principal`), the shape is written in
+  `platform/infrastructure/` or the module, not in a framework package, and step 1 records each gap.
 
 ## Target tree
 
@@ -45,23 +54,12 @@ Main.kt                              main(): load config, CompositionRoot, start
 OutboxMain.kt                        second main: outbox loop                                         (was outbox/OutboxMain.kt)
 CompositionRoot.kt                   platform + BookingWiring, in dependency order
 BookingWiring.kt                     lazy delegates for every booking class; no DI annotations
-PlatformWiring.kt                    framework + infrastructure instances
+PlatformWiring.kt                    library + infrastructure instances
 WiringOverrides.kt                   test replacements: db, clock, auth setups
 
-platform/framework/                  generic, names no booking word (Konsist: no-vocabulary scan)
-  context/RequestContext.kt          userId, requestId, origin, principal; forSystem(...)
-  context/Principal.kt               Customer(subject,email) | Staff(subject,roles) | System(actor)
-  context/OriginAdapter.kt           REST, SSE, OUTBOX, IN_PROCESS
-  models/ModulithException.kt        displayMessage, message, statusCode, errorCode, metadata, body, fault
-  models/PersistenceFault.kt         EXCLUSION, DUPLICATE_KEY, MISSING_REFERENCE
-  models/PageResponse.kt, Paginator.kt, PageWindow.kt
-  http/Access.kt                     sealed: Policy, Public, Open
-  http/Verbs.kt                      get/post/put/delete/sse + requestContext()
-  http/ErrorMapping.kt               StatusPages: the one place that maps and logs
-  http/ErrorResponse.kt              {code, message, ...extras}
-  http/openapi/Describe.kt           resourceParameters, requestOf, responds over Ktor's describe
-  authz/Policy.kt                    fun interface Policy; AnyAuthenticated
-  config/ConfigLoader.kt             HOCON file + overlay + env-by-path, strict
+(no platform/framework/: RequestContext, Principal, ModulithException, PersistenceFault, PageResponse, Paginator,
+ Access verbs, ErrorMapping, ErrorResponse, describe DSL, Policy and ConfigLoader come from
+ za.skadush.framework:framework 0.9.0; step 1 records any that the library lacks)
 platform/infrastructure/
   config/AppConfig.kt                data classes, no defaults; db, customer, staff, audience, mail, pagination, port
   auth/Jwt.kt                        jwks(), AuthSetup, installAuth()                                  (was Auth.kt)
@@ -71,6 +69,7 @@ platform/infrastructure/
   persistence/columns/               PgType.kt, PgRanges.kt, ExposedJavaTime.kt, ExposedJson.kt        (same names)
   serialization/UuidSerializer.kt, InstantSerializer.kt                                                (UuidSerializer.kt + new)
   support/Logger.kt                  one logger() helper
+settings.gradle.kts, api-model/      multi-project build: :api-model holds the plain domain models the codegen specs run against (step 2)
 modules/booking/
   domain/
     ScheduleService.kt               writes (hours, closures, shifts, skills, active) + reads; calls ReassignService
@@ -85,13 +84,13 @@ modules/booking/
     BookingErrors.kt                 factories: slotTaken(nearby), notFound("booking"), notConfirmed ...
     models/                          one class per file, as already split in booking/models (commit 5077a7a):
       Span, Hours, Rules, AdvisorDay, DayData, BranchInfo, ShiftKind, Target   pure slot types (Target from `internal class Target`)
-      Booking (was BookingView), AppointmentType, BranchSummary, Assignment, Staff   returned as-is, stay @Serializable (Q12)
+      Booking (was BookingView), AppointmentType, BranchSummary, Assignment, Staff   plain domain classes, not @Serializable (Q12); responses are generated
       Advisor (was AdvisorView), Closure (was ClosureView), Shift (was ShiftView)    renamed, drop the View suffix
       BookingStatus                      new enum for the status strings
     models/BookingEvent.kt           sealed interface
     models/BookingConfirmedEvent.kt, BookingCancelledEvent.kt, BookingRescheduledEvent.kt,
            BookingAdvisorChangedEvent.kt, BookingStatusChangedEvent.kt   one data class per file
-    models/BookingIds.kt             value classes BranchId, BookingId, AdvisorId, SkillId ... (UUID inside, wire unchanged)
+    models/BookingIds.kt             value classes for every entity: BranchId, BookingId, AdvisorId, SkillId, CustomerId, AppointmentTypeId ... (UUID inside, wire unchanged; Q11)
   inbound/
     http/PickerRoutes.kt             /types, /branches, /branches/{id}/free                            (was Availability.kt routes)
     http/BookingRoutes.kt            POST /bookings, customer cancel, reschedule                       (was Confirm.kt + ChangeRoutes.kt)
@@ -100,6 +99,8 @@ modules/booking/
     http/ScheduleRoutes.kt           manager writes and reads                                          (was ScheduleRoutes.kt)
     http/Policies.kt                 CustomerSignedIn, StaffSignedIn, CanViewBranch, CanChangeBooking, CanManageSchedule
     http/models/                     one body per file: ConfirmRequest, RescheduleBody, StatusBody, VersionBody, ActiveBody, HoursBody, SpanBody, IdBody, FreeTimesResponse
+                                     plus <X>Response (BookingResponse, AdvisorResponse ...) generated by za.skadush.codegen into build/generated/codegen
+    (specs)                          src/codegenSpec/kotlin: Specs object naming each response; run against :api-model classes (Q12)
     listener/BookingListener.kt      ONE listener: onBranchNotify, onOutboxTick
   outbound/
     persistence/BranchLock.kt        ReadTx, BranchTx, LockMode, BranchLock (the only lock + builder)  (was BranchLock.kt)
@@ -122,9 +123,9 @@ Every current file, one line each:
 |---|---|
 | `Main.kt` | `Main.kt` (root, wiring only) |
 | `App.kt` | `platform/infrastructure/ktor/ApiServer.kt`; `blocking` / `reading` become `BranchLock`/`Reads` in `outbound/persistence/BranchLock.kt`; `uuid()/int()/day()` deleted (typed `@Resource` params) |
-| `ApiError.kt` | deleted; `platform/framework/models/ModulithException.kt`, `http/ErrorMapping.kt`, `http/ErrorResponse.kt` |
+| `ApiError.kt` | deleted; the library's `ModulithException`, `ErrorMapping` and error response |
 | `Auth.kt` | `platform/infrastructure/auth/Jwt.kt`; `Caller` and `caller()` become `Principal.Customer` in `RequestContext` |
-| `Config.kt` | `platform/infrastructure/config/AppConfig.kt` + `platform/framework/config/ConfigLoader.kt` + `application*.conf` |
+| `Config.kt` | `platform/infrastructure/config/AppConfig.kt` + the library's `ConfigLoader` + `application*.conf` |
 | `Db.kt` | `platform/infrastructure/persistence/Db.kt` + `PgViolations.kt` |
 | `Migrate.kt` | `platform/infrastructure/persistence/Migrate.kt` |
 | `PgType.kt`, `PgRanges.kt`, `ExposedJavaTime.kt`, `ExposedJson.kt` | `platform/infrastructure/persistence/columns/` (same names) |
@@ -138,10 +139,10 @@ Every current file, one line each:
 | `models/Span.kt`, `Hours.kt`, `Rules.kt`, `AdvisorDay.kt`, `DayData.kt`, `BranchInfo.kt`, `ShiftKind.kt` | `domain/models/` (same names; `ZoneId`, `Instant` only, no Exposed) |
 | `models/Target.kt` | `domain/models/Target.kt` (drop `internal`; used by services and repositories) |
 | `models/Row.kt` | `outbound/persistence/models/BookingRow.kt` (it builds `Op<Boolean>` on `Bookings`, so it cannot sit in `domain`) |
-| `models/BookingView.kt`, `AppointmentType.kt`, `BranchSummary.kt`, `Assignment.kt`, `Staff.kt` | `domain/models/` (`BookingView` renamed `Booking`) |
-| `models/AdvisorView.kt`, `ClosureView.kt`, `ShiftView.kt` | `domain/models/Advisor.kt`, `Closure.kt`, `Shift.kt` |
+| `models/BookingView.kt`, `AppointmentType.kt`, `BranchSummary.kt`, `Assignment.kt`, `Staff.kt` | `domain/models/` in `:api-model` (`BookingView` renamed `Booking`; `@Serializable` dropped) |
+| `models/AdvisorView.kt`, `ClosureView.kt`, `ShiftView.kt` | `domain/models/Advisor.kt`, `Closure.kt`, `Shift.kt` (in `:api-model`, plain) |
 | `models/ConfirmRequest.kt`, `RescheduleBody.kt`, `StatusBody.kt`, `VersionBody.kt`, `ActiveBody.kt`, `HoursBody.kt`, `SpanBody.kt`, `IdBody.kt` | `inbound/http/models/` (request bodies; `init { require }` added in step 5) |
-| `models/FreeTimesResponse.kt` | `inbound/http/models/FreeTimesResponse.kt` (the one response built for the wire) |
+| `models/FreeTimesResponse.kt` | `inbound/http/models/FreeTimesResponse.kt` (hand-written: it composes slot maths, it does not mirror one domain class) |
 | `models/Actor.kt` | deleted; the `RequestContext` principal replaces it (`Actor.SYSTEM` becomes `forSystem`) |
 | `models/Caller.kt` | deleted; becomes `Principal.Customer` in `RequestContext` |
 | `Confirm.kt` | `domain/BookingConfirmService.kt`, `outbound/persistence/BookingRepository.kt`, `inbound/http/BookingRoutes.kt`; `conflict()` to `domain/BookingErrors.kt` |
@@ -176,40 +177,40 @@ Cites are under `/workspace/skadush/git/finist-agent/review` (`C` = `CONVENTIONS
 | `modules/<m>/{inbound,domain,outbound}` + `platform/` + wiring-only root (C 2) | Adopt | As the tree above. One module, many features (decision 1); names are per feature. |
 | `domain` is the only way in; no cross-module rules (C 3) | Adapt | Only one module, so `module-via-domain`, `module-allowed-dependencies` and `module-graph-acyclic` are written but trivially pass; they guard the day a second module appears. |
 | Service concrete, `suspend fun x(ctx, ...)`, flat code, early `throw` (C 4) | Adopt | Entry is `suspend`; the JDBC body runs in a non-suspend `BranchTx.() -> T` on `Dispatchers.IO`, so no thread-bound Exposed transaction crosses a suspension point. |
-| `Instant.now()`, no `Clock` (C 4) | Reject | Min-lead, window and `not_past` rules and the fixed-date fixtures (2030 Tuesday) need a fixed time. `Clock` is a constructor argument of the wiring. Q5. |
-| `RequestContext` first parameter, built at the entry (C 6; `framework/.../context/RequestContext.kt`) | Adapt | Slim: `userId`, `requestId`, `origin`, `principal`. Drops `orgId`, roles vocabulary, grants, impersonation, call chain (one bank, no tenants). `forSystem(origin, actor)` for the outbox loop and LISTEN handler. Replaces `Caller` and `Actor`. |
+| `Instant.now()`, no `Clock` (C 4) | Reject (declared deviation) | Min-lead, window and `not_past` rules and the fixed-date fixtures (2030 Tuesday) need a fixed time. `Clock` is a constructor argument of the wiring, a declared deviation stated in the module `CLAUDE.md` (Q5). |
+| `RequestContext` first parameter, built at the entry (C 6; `framework/.../context/RequestContext.kt`) | Adopt | The library's `RequestContext`. Tier 1 uses `userId`, `requestId`, `origin`, `principal` and leaves tenant fields at the single-bank value. `forSystem(origin, actor)` for the outbox loop and LISTEN handler. Replaces `Caller` and `Actor`. |
 | Tenant scoping, `orgId`, `PLATFORM_TENANT` (C 6) | Reject | Single bank. |
-| Authz engine: `Authorizer`, `Permission`, `Scopes`, grants (C 6) | Reject (reduced) | Two fixed roles per branch assignment. `Policy` objects named by capability (`CanManageSchedule`), not by role. Q2. |
-| Access verbs `Public`/`Open`/`Policy` on every route line (C 5; `framework/.../http/Access.kt`, `Routes.kt`) | Adopt | Own `get/post/put/delete/sse` in `platform/framework/http`. A route with no `Access` does not compile. `IpAllowlisted`, `BotToken`: reject (no webhooks). Verb wraps `authenticate(realm)` from the policy's realm, so `authenticate { }` blocks disappear. |
+| Authz engine: `Authorizer`, `Permission`, `Scopes`, grants (C 6) | Adopt (full, Q2) | The library's authorizer types where it has them: operations, permission definitions, role grants, membership, and a seed ledger (append-only `applyOnce`). Boot check: every declared `Operation` has a catalogue row. `Policy` objects stay named by capability (`CanManageSchedule`) and call the authorizer. Tables go in a new migration; step 4d. |
+| Access verbs `Public`/`Open`/`Policy` on every route line (C 5; `framework/.../http/Access.kt`, `Routes.kt`) | Adopt | The library's `get/post/put/delete/sse` verbs. A route with no `Access` does not compile. `IpAllowlisted`, `BotToken`: reject (no webhooks). Verb wraps `authenticate(realm)` from the policy's realm, so `authenticate { }` blocks disappear. |
 | `@Resource` paths, typed params, `receiveBody` (C 5) | Adopt | Adds `ktor-server-resources`. UUID, `Instant`, `LocalDate`, `DayOfWeek` and enums parse in the serializer, so a bad value is a 400 before any service runs (replaces `uuid()`, `int()`, `day()`, `bad_<name>`). |
 | Action ids `action = "<resource>:<verb>"` (C 5) | Adopt | Stamped on the ctx and logged; stable. |
 | `.describe { summary; operationId; tag; resourceParameters; requestOf; responds }`, OpenAPI generated (C 5) | Adopt | `ktor-server-routing-openapi` + `ktor-openapi-schema`; served `GET /openapi.json` (`Public`). `operationId` mandatory and unique, `<verb><Resource>`, checked in the boundary test. |
-| `PageResponse` for collection endpoints (C 5) | Adapt | `/branches` (already paged) and `/staff/branches/{id}/advisors` return `PageResponse` with `page`/`size` from `pagination` config. Window-bounded reads (calendar day, closures and shifts in a required `from`/`to`) are an explicit bounded list with the reason, not paged. Q6. |
+| `PageResponse` for collection endpoints (C 5) | Adopt | Every collection route returns the library's `PageResponse` with `page`/`size` from `pagination` config: `/types`, `/branches`, `/branches/{id}/free` where it is a list, advisors, closures, shifts, calendar, assignments. Window-bounded reads keep their required `from`/`to` and are paged inside the window. SSE is not a collection. Q6. |
 | Endpoint / Input / `EndpointDefiner` (C 5) | Reject | They exist only for cross-module sync calls; one module has none. Inputs for `ctx`-free calls are plain parameters. Revisit with a second module. |
 | MCP adapter, agent tools, `LoopbackDispatcher` (C 5) | Reject | Not a channel Tier 1 serves; the spec has no agent. Channels stay "possible by config" when added. |
 | Events: class in `domain/models`, one per file; publisher in `outbound/events`; one listener per module (C 5) | Adapt | No dispatcher (the kernel's is Mongo-bound). The "event" is the outbox row. `BookingEventPublisher` writes outbox, audit and NOTIFY inside the caller's `BranchTx` (decision 5); five event classes, one per file. `BookingListener` is the one listener, with two handlers: NOTIFY fan-out to SSE and the outbox tick. |
 | Audit written from the service in the request, before the action (C 6) | Adopt | Same-transaction audit row via the publisher; a failed write rolls the change back. |
-| Errors: one `ModulithException`; 409/500 only; 401/403 auth only; 400 parsing only; 404 unrouted (C 8) | Adopt | Decision 3. Message grep-unique, never templated; dynamic parts in `metadata`. `displayMessage` generic. Adds one field, `body: JsonObject`, for the public extras the web needs (`nearby`). Q4. |
-| `StatusPages` the one mapping and the one `log.error` site (C 7, 8) | Adapt | ERROR only for 5xx; a 409 is a normal outcome (a 500-customer storm is thousands of `slot_taken`) and is counted by the OTel HTTP metrics, not logged. Q7. |
+| Errors: one `ModulithException`; 409/500 only; 401/403 auth only; 400 parsing only; 404 unrouted (C 8) | Adopt | Decision 3. Message grep-unique, never templated; dynamic parts in `metadata`. `displayMessage` generic. The library's `ModulithException` gets one optional `body` (a JSON object) for the public extras the web needs (`nearby`), merged top-level into the response; if the library has no such field, step 3 adds it there or carries `nearby` in the handler's own response. Q4. |
+| `StatusPages` the one mapping and the one `log.error` site (C 7, 8) | Adapt (409 at WARN) | ERROR only for 5xx. A 409 is logged at WARN (Q7) and also counted by the OTel HTTP metrics. A 500-customer storm is thousands of `slot_taken` WARN lines; this is accepted. |
 | Logging WARN/ERROR only; throw or log, never both (C 7) | Adopt | One `logger()` helper over `System.Logger`; outbox cycle failure stays WARN (degraded retry). |
-| Config: `application.conf` + overlays, strict decode, env override by path, secrets as alias only (C 7a) | Adapt | Adds `kotlinx-serialization-hocon`. Paths chosen so the current env names keep working (`db.url` = `DB_URL`, `customer.jwks-url` = `CUSTOMER_JWKS_URL`, `token-audience` = `TOKEN_AUDIENCE`, `port` = `PORT`, `mail.api-key` = `MAIL_API_KEY` alias; `SENDGRID_API_KEY` kept as the alias). No `?:`/`error()` on config. Boot refuses an invalid file. Compose env is unchanged. |
+| Config: `application.conf` + overlays, strict decode, env override by path, secrets as alias only (C 7a) | Adapt | Uses the library's `ConfigLoader`. Paths chosen so the current env names keep working (`db.url` = `DB_URL`, `customer.jwks-url` = `CUSTOMER_JWKS_URL`, `token-audience` = `TOKEN_AUDIENCE`, `port` = `PORT`, `mail.api-key` = `MAIL_API_KEY` alias; `SENDGRID_API_KEY` kept as the alias). No `?:`/`error()` on config. Boot refuses an invalid file. Compose env is unchanged. |
 | Prod guards, `RetiredEnv`, SSM/SOPS sources (C 7a) | Reject | One environment; compose supplies env. |
 | Persistence: repository per feature, nullable finders, driver exceptions never leave the repository (C 9) | Adapt | Exposed instead of Mongo. Repository functions are extensions on `ReadTx` / `BranchTx`, so none can run outside a transaction. Violations (`23P01`, `23505`, `23503`) are translated inside repositories: an exclusion or unique hit returns a sealed result the service reads; a missing reference becomes 409 `unknown_reference` with `fault = MISSING_REFERENCE`. The savepoint (`Db.attempt`) stays inside the repository. |
-| Codegen KSP specs for documents and DTOs (C 10) | Reject | Mongo documents and a spec baseline; here SQL migrations are the schema and Exposed tables mirror it. |
-| Typed prefixed ids, `IdCodec` (kotlin-conventions 3, `platform/.../ids`) | Adapt | Value classes over `UUID` (`BranchId`, `AdvisorId`, `SkillId`, `BookingId`) in signatures, to stop argument-order mixups (`grantSkill(advisor, skill)`). The wire stays a plain UUID (decision 4). |
-| Personal-data retention, purge job (C 9a) | Reject | No such requirement in Tier 1; `outbox.prune` stays as is. Noted in Q8. |
-| Comments: `// what — why` on every step (C 11) | Adapt | The user's global `kotlin-conventions` rule wins: comment only the non-obvious, at most 9 words a sentence. Where a step is commented, use `what — why`. KDoc on public API per detekt. Q9. |
+| Codegen specs for response DTOs (C 10) | Adopt (responses only, Q12) | `za.skadush.codegen` 0.4.6 generates `<X>Response` classes from specs in `src/codegenSpec/kotlin`, run against the compiled plain domain models in `:api-model`, output in `build/generated/codegen`. No Mongo documents: SQL migrations stay the schema and Exposed tables mirror it. |
+| Typed prefixed ids, `IdCodec` (kotlin-conventions 3, `platform/.../ids`) | Adopt | Value classes over `UUID` for every entity (`BranchId`, `AdvisorId`, `SkillId`, `BookingId`, `CustomerId`, `AppointmentTypeId`) in signatures, to stop argument-order mixups (`grantSkill(advisor, skill)`). The wire stays a plain UUID (decision 4). |
+| Personal-data retention, purge job (C 9a) | Reject | No such requirement in Tier 1; `outbox.prune` stays as is. A later cleanup row for `customer.email`, outbox payload and `audit.who` is on the roadmap (Q8). |
+| Comments: `// what — why` on every step (C 11) | Adapt | The user's global `kotlin-conventions` rule wins (Q9): comment only the non-obvious, at most 9 words a sentence. Where a step is commented, use `what — why`. KDoc on public API per detekt. |
 | Detekt `detekt.yml` + custom rule module (C 12) | Adapt | Add `config/detekt/detekt.yml`: undocumented-public rules on main, `ForbiddenImport` of `io.ktor.server.routing.get/post/put/delete` in `inbound/`, forbidden `error()`/stdlib throws. The custom-rule Gradle module is rejected; Konsist text rules cover the same checks. |
 | Konsist boundary test (C 13) | Adopt (test scope) | `com.lemonappdev:konsist:0.17.3`, test dependency only, so runtime stays minimal. Replaces `ArchTest`. Rules listed in step 8. |
-| TestBalloon + Stove, two files per module, `support/` (C 14; `ktor-conventions` code-structure) | Adopt | Last code step. Stove `ktor` + `http` systems in provided mode against the existing `TEST_DB_URL` schema-per-run Postgres (no containers). Q3. |
-| Upgrade test script (C 14a) | Reject | Needs a deployed OLD build and Mongo; Tier 1 has none. |
+| TestBalloon + Stove, two files per module, `support/` (C 14; `ktor-conventions` code-structure) | Adopt | Last code step. Stove starts its own containers (Q3): Postgres 17 and WireMock for SendGrid, plus `ktor` + `http` systems. The `TEST_DB_URL` schema-per-run setup is dropped. |
+| Upgrade test script (C 14a) | Reject (for now) | Needs a deployed OLD build and Mongo; Tier 1 has none. The user rejected it for now (Q8). |
 | Telemetry SDK, metrics registry in process (`framework/.../observability`) | Reject | The OTel Java agent attached by `JAVA_TOOL_OPTIONS` is the plan-001 choice and needs no code. |
 | Scheduler, webhooks, documents, session, channels, mongo, toolaccess packages | Reject | No use. |
-| Event dispatcher, `EventTypes`, `Delivery` modes (`framework/.../events`) | Reject | Mongo-bound; the Postgres outbox is the durable channel and is already at-least-once. |
+| Event dispatcher, `EventTypes`, `Delivery` modes (`framework/.../events`) | Reject | Mongo-bound, and the build excludes Mongo (Q1); the Postgres outbox is the durable channel and is already at-least-once. |
 
 ## Behaviour that changes on the wire
 
-These follow from decisions 3 and the Access verbs. The web apps, `docs/tier-1/routes.md` and the tests change with them.
+These follow from decisions 3 and the Access verbs, and from Q4, Q6, Q10. The web apps, `docs/tier-1/routes.md` and the tests change with them.
 
 | Today | After |
 |---|---|
@@ -219,44 +220,46 @@ These follow from decisions 3 and the Access verbs. The web apps, `docs/tier-1/r
 | 400 `bad_<name>`, `bad_request`, `bad_status`, bad dow, `from` not before `to`, `close` not after `open`, bad `kind` | 400 `bad_request` from parsing: typed resources, enum and `Instant` serializers, `init { require }` in body classes |
 | 401 `bad_token` thrown by route code | 401 from the auth layer (JWT `validate` returns null) |
 | 403 `no_staff_role`, `not_assigned`, `manager_only` thrown in `staffFor` | 403 from `Policy` objects before the handler, same codes |
-| Staff route on an unknown branch or booking: 404 before 403 | 403 `not_assigned` (the policy cannot tell unknown from unassigned, and must not leak existence) |
-| Error body `{"error": code, ...extras}` | `{"code": code, "message": displayMessage, ...extras}` (`nearby` stays a top-level array). Q4 |
-| `GET /branches` returns an array, `page` 0-based, 10 per page | `PageResponse` `{items,page,size,total}` |
+| Staff route on an unknown booking: 404 before 403 | 409 `booking_not_found` before the 403 branch check. Staff seeing which bookings exist on any branch is intentional, and the code carries a comment saying so (Q10). An unknown branch is 409 `branch_not_found`. |
+| Error body `{"error": code, ...extras}` | `{"code": code, "message": displayMessage, ...extras}` (`nearby` stays a top-level array, the only extra). Q4 |
+| `GET /branches` returns an array, `page` 0-based, 10 per page; other collection routes return bare arrays | `PageResponse` `{items,page,size,total}` on every collection route (Q6) |
+| Response bodies are the `@Serializable` domain classes | generated `<X>Response` classes; field names and JSON unchanged |
 
 ## Ordered steps
 
 Each step ends compiling and green on the targeted check named. `gk` = request to the gatekeeper `lab-iso-02` with the
-worktree dir, the commit and the command; nobody here runs Gradle. Suites need `TEST_DB_URL` from the gatekeeper. Task
+worktree dir, the commit and the command; nobody here runs Gradle. Suites need Docker on the gatekeeper (Stove starts the containers) and GitHub Packages credentials for resolution. Task
 shorthand: `C` = `compileKotlin compileTestKotlin`, `D` = `detekt`. A full suite runs only where the step touches plumbing
 every HTTP or DB test passes through (steps 3, 5, 8). Docs for a surface change in the step that changes it, so no doc-only
 step exists. Each step is one commit on the working branch; the review commit squashes them (one work id).
 
 | # | Step | Ends with | Gatekeeper check |
 |---|---|---|---|
-| 1 | **Config.** Add `kotlinx-serialization-hocon`. `ConfigLoader`, `AppConfig` (no defaults), `application*.conf`. `Main` and `OutboxMain` read `AppConfig`; delete `Config.kt`. Env names unchanged, compose untouched. New `ConfigTest`: committed file decodes; a missing key lists itself; an env name overrides. | Both mains start the same. | `gk ... C D test --tests '*ConfigTest*' --tests '*MigrationsTest*' --continue` |
-| 2 | **Move to the target tree, no logic change.** The model classes already sit one per file in `booking.models` (commit 5077a7a); this step only moves them: `Row` to `outbound/persistence/models`, the bodies and `FreeTimesResponse` to `inbound/http/models`, the rest to `domain/models`, with the renames in the table. Other files move per the table and are split along their existing seams, still using `Db` extension functions. `BranchLock.kt`, `Tables.kt` and the column helpers move whole. Compose `command:` becomes `booking.OutboxMainKt`; Dockerfile `CMD` unchanged. `ArchTest` reads the new file names. | Same behaviour, new paths. | `gk ... C D test --tests '*ArchTest*' --tests '*BranchLockTest*' --tests '*FreeTimesTest*' --continue` |
-| 3 | **Kernel types and the error model.** `ModulithException`, `ErrorMapping`, `ErrorResponse`, `RequestContext`, `Principal`, `PersistenceFault`; `ApiError` deleted; every throw site switched; remap 404/422/FK to 409 and body to `{code,message,...}`; temporary `ApplicationCall.requestContext()` built from the JWT principal; `Actor` and `Caller` removed. Update `RoutesTest`, `AuthTest`, `ConfirmTest`, `ChangeTest`, `ReassignTest`, `SseTest`. Web customer `api.ts` reads `code`; `api.test.ts`. Docs: `routes.md` error table, `auth.md` error column. | One error type, new statuses. | Plumbing: `gk ... C D test --continue` (full). Web: `pnpm` test in `web/customer` and `web/staff` through the gatekeeper, only when `gq --status` shows an empty queue. |
-| 4a | **Schedule + Reassign.** `ReadTx`, `BranchTx` extending it, `BranchLock` runner (`suspend`, IO). `ScheduleRepository` (all schedule SQL), `BookingRepository` queries `Reassign` needs, `ScheduleService`, `ReassignService`, ids as value classes. `ScheduleRoutes` calls the service with `ctx`. `domain` imports no Exposed. | Schedule path layered. | `gk ... C D test --tests '*BranchLockTest*' --tests '*ReassignTest*' --tests '*RoutesTest*' --tests '*ArchTest*' --continue` |
+| 1 | **Library and config.** `settings.gradle.kts`: `pluginManagement` and `dependencyResolutionManagement` repositories mirroring finist-agent's (`exclusiveContent` for `za.skadush.framework` from `https://maven.pkg.github.com/mskadush/kotlin-framework`, the codegen repo `https://maven.pkg.github.com/mskadush/codegen-ksp-gradle` in `pluginManagement`; credentials from gradle property `gh.user`/`gh.token`, else env `GH_PACKAGES_USER`/`GH_PACKAGES_TOKEN`; the repo is added only when both are set). Add `za.skadush.framework:framework:0.9.0`. First check what it drags in (`dependencies` report), exclude Mongo, confirm Kotlin 2.4.21 compiles against its 2.3 metadata, and write down which shapes the library lacks. Needs GitHub Packages credentials on the gatekeeper first. Then `AppConfig` (no defaults) with the library's `ConfigLoader`, `application*.conf`. `Main` and `OutboxMain` read `AppConfig`; delete `Config.kt`. Env names unchanged, compose untouched. New `ConfigTest`: committed file decodes; a missing key lists itself; an env name overrides. | Library resolves, Mongo excluded, both mains start the same. | `gk ... C D test --tests '*ConfigTest*' --tests '*MigrationsTest*' --continue` |
+| 2 | **Move to the target tree, no logic change. Becomes a multi-project build.** Add `:api-model` (`include(":api-model")`, its own `build.gradle.kts` like finist's: Kotlin JVM, serialization plugin, no dependency on the app) and move the plain domain models into it with package names unchanged. The model classes already sit one per file in `booking.models` (commit 5077a7a); this step only moves them: `Row` to `outbound/persistence/models`, the bodies and `FreeTimesResponse` to `inbound/http/models`, the rest to `domain/models` (in `:api-model`), with the renames in the table. Other files move per the table and are split along their existing seams, still using `Db` extension functions. `BranchLock.kt`, `Tables.kt` and the column helpers move whole. Compose `command:` becomes `booking.OutboxMainKt`; Dockerfile `CMD` unchanged. `ArchTest` reads the new file names. | Same behaviour, new paths. | `gk ... C D test --tests '*ArchTest*' --tests '*BranchLockTest*' --tests '*FreeTimesTest*' --continue` |
+| 3 | **Library error model and context.** Wire the library's `ModulithException`, `ErrorMapping`, `RequestContext`, principal and fault types (add the optional `body` for `nearby` if the library lacks it); 409 logged at WARN, ERROR for 5xx only; `ApiError` deleted; every throw site switched; remap 404/422/FK to 409 and body to `{code,message,...}`; temporary `ApplicationCall.requestContext()` built from the JWT principal; `Actor` and `Caller` removed. Update `RoutesTest`, `AuthTest`, `ConfirmTest`, `ChangeTest`, `ReassignTest`, `SseTest`. Web customer `api.ts` reads `code`; `api.test.ts`. Docs: `routes.md` error table, `auth.md` error column. | One error type, new statuses. | Plumbing: `gk ... C D test --continue` (full). Web: `pnpm` test in `web/customer` and `web/staff` through the gatekeeper, only when `gq --status` shows an empty queue. |
+| 4a | **Schedule + Reassign.** `ReadTx`, `BranchTx` extending it, `BranchLock` runner (`suspend`, IO). `ScheduleRepository` (all schedule SQL), `BookingRepository` queries `Reassign` needs, `ScheduleService`, `ReassignService`, typed id value classes for every entity (`BookingIds.kt`). `ScheduleRoutes` calls the service with `ctx`. `domain` imports no Exposed. | Schedule path layered. | `gk ... C D test --tests '*BranchLockTest*' --tests '*ReassignTest*' --tests '*RoutesTest*' --tests '*ArchTest*' --continue` |
 | 4b | **Confirm + Change + events.** `BookingConfirmService`, `BookingChangeService`, `BookingRepository` (sealed insert result replaces the caught `ExposedSQLException`), `BookingEventPublisher` and the five event classes replace `BranchTx.record`, `OutboxRepository` insert, `AuditRepository`. `Db.confirm/cancel/finish/reschedule` extension functions deleted. | Confirm path layered; outbox + audit + NOTIFY still one transaction. | `gk ... C D test --tests '*ConfirmTest*' --tests '*ChangeTest*' --tests '*ReassignTest*' --tests '*OutboxTest*' --continue` |
-| 4c | **Availability, staff access, SSE, outbox worker.** `AvailabilityService/Repository`, `StaffAccessService/Repository`, `BranchEventsService` + `BranchNotificationSource`, `MailDeliveryService`, `SendGridClient`, `BookingListener`; `OutboxMain` shrinks to config + loop. | No `Db` extension functions left in `domain`. | `gk ... C D test --tests '*FreeTimesTest*' --tests '*SseTest*' --tests '*OutboxTest*' --tests '*AuthTest*' --continue` |
-| 5 | **Routes onto Access verbs, resources, policies, describe.** `platform/framework/http` verbs, `Access`, `Policy`; `Policies.kt` (capability-named, calling `StaffAccessService`); `@Resource` classes and body DTOs in `inbound/http/models` with serializers and `init` validation; `authenticate { }` blocks and `staffFor` removed; temporary `requestContext()` replaced by the verb's; `describe` on every route with unique `operationId`; `GET /openapi.json`; `PageResponse` for the two paged routes; web customer reads `items`. Docs: `routes.md` (auth column, error shapes, paging), `auth.md` (policies replace `staffFor`). New `OpenApiTest`: every route has an `operationId`, all unique. | All routes declare access. | Plumbing: `gk ... C D test --continue` (full). Web as step 3. |
+| 4c | **Availability, staff access, SSE, outbox worker.** `AvailabilityService/Repository`, `StaffAccessService/Repository`, `BranchEventsService` + `BranchNotificationSource`, `MailDeliveryService`, `SendGridClient`, `BookingListener`; `OutboxMain` shrinks to config + loop. The staff-on-unknown-booking path returns 409 `booking_not_found` before the branch check, with the comment that staff seeing all branches' bookings is intentional (Q10). | No `Db` extension functions left in `domain`. |
+| 4d | **Authorizer.** New migration for the authorizer tables (operations, permission definitions, role grants, membership, seed ledger). Declare each route's `Operation`; seed the two roles and their grants once through the append-only `applyOnce` ledger; boot check that every declared `Operation` has a catalogue row; `Policies.kt` calls the authorizer instead of reading `staff_assignments` directly (the table stays as the membership source). Uses the library's authorizer types where it has them. | Boot refuses a missing catalogue row. | `gk ... C D test --tests '*FreeTimesTest*' --tests '*SseTest*' --tests '*OutboxTest*' --tests '*AuthTest*' --continue` |
+| 5 | **Routes onto Access verbs, resources, policies, describe.** the library's verbs, `Access` and `Policy`; `Policies.kt` (capability-named, calling `StaffAccessService`); `@Resource` classes and body DTOs in `inbound/http/models` with serializers and `init` validation; `authenticate { }` blocks and `staffFor` removed; temporary `requestContext()` replaced by the verb's; `describe` on every route with unique `operationId`; `GET /openapi.json`; `PageResponse` on every collection route (Q6); web customer and staff read `items`. Codegen: apply `za.skadush.codegen` 0.4.6 in the app project, add `codegen { spec; defaultPackage; specJsonDir; specBaselineDir }` and `src/codegenSpec/kotlin` specs run against `:api-model`; routes return the generated `<X>Response` classes. Docs: `routes.md` (auth column, error shapes, paging), `auth.md` (policies replace `staffFor`). New `OpenApiTest`: every route has an `operationId`, all unique. | All routes declare access. | Plumbing: `gk ... C D test --continue` (full). Web as step 3. |
 | 6 | **Wiring and composition root.** `CompositionRoot`, `PlatformWiring`, `BookingWiring`, `WiringOverrides`; `module(root)`; `TestSupport` builds a root with a fixed clock, test db and test auth. No class is constructed outside a wiring file. | One place builds everything. | `gk ... C D test --tests '*RoutesTest*' --tests '*AuthTest*' --tests '*SseTest*' --continue` |
 | 7 | **Boundary test.** Konsist as test dependency; `BoundaryUnitTest` replaces `ArchTest` (rules below); `detekt.yml` added. Folded into step 8's run when step 8 follows at once. | Rules enforced. | `gk ... C D test --tests '*BoundaryUnitTest*' --continue` |
-| 8 | **Test layout.** TestBalloon + Stove (`ktor`, `http`, provided Postgres); `BookingIntegrationTest` (flows) and `BookingUnitTest` (collaborator-level), nested `testSuite` per feature, `support/` for the fixtures, JWT minting and `TestDb`; JUnit and `kotlin.test` removed. Every current case is re-homed (map below); no case is dropped. | Suite on the new engine. | Full: `gk ... C D test --continue`. This is the one justified full run besides 3 and 5. |
+| 8 | **Test layout.** TestBalloon + Stove (`ktor`, `http`, Stove-started Postgres 17 and WireMock for SendGrid containers, Q3); `BookingIntegrationTest` (flows) and `BookingUnitTest` (collaborator-level), nested `testSuite` per feature, `support/` for the fixtures, JWT minting and `TestDb`; JUnit and `kotlin.test` removed. Every current case is re-homed (map below); no case is dropped. | Suite on the new engine. | Full: `gk ... C D test --continue`. This is the one justified full run besides 3 and 5. |
 | 9 | **Docs, scripts, final sweep.** `docs/tier-1/architecture.md` (tree, component table, `booking.OutboxMainKt`, lock order now in `BranchLock.kt`), `flows.md` (confirm and closure sequence diagrams use the new class names), `observability.md` (log levels, single ERROR site, status codes behind alerts), `README.md` Known gaps, `by-ai/ROADMAP.md`. `scripts/*.sh` checked for status-code assertions. Heavy non-Gradle check, once: `scripts/smoke.sh` on the compose stack, only when `gq --status` shows an empty queue. | Docs match code. | `gk ... C D test --continue` is already green; compose smoke through the gatekeeper. |
 
-Steps 4a-4c are three commits only to keep each compile-green and each diff reviewable; step 7 folds into 8's run (one
+Steps 4a-4d are four commits only to keep each compile-green and each diff reviewable; step 7 folds into 8's run (one
 Gradle invocation) when the two land together.
 
 ### Boundary test rules (step 7), with the old invariants
 
 - `layout:file-is-placed`, `layout:domain-no-inbound`, `layout:platform-no-module`, `layout:domain-data-in-models`, `layout:module-via-domain`.
 - `layout:domain-no-driver`: `domain` imports none of `org.jetbrains.exposed`, `java.sql`, `javax.sql`, `org.postgresql`, `com.zaxxer`, `io.ktor.server`.
-- `w9:framework-no-infrastructure`, `framework:no-booking-vocabulary` (no word from a fixed list in `platform/framework`).
+- `layout:no-driver-in-models`: `:api-model` imports no Exposed, Ktor or driver type.
 - **Old invariant 1:** only `outbound/persistence/BranchLock.kt` constructs a `BranchTx` or calls `forUpdate`/`forShare` on `Branches`.
 - **Old invariant 2:** a write (`insert`, `update`, `upsert`, `deleteWhere`) on `OpeningHours`, `Closures`, `AdvisorShifts`, `AdvisorSkills` or `Advisors` appears only in a `fun BranchTx.` of `ScheduleRepository.kt`. Read as a Konsist function-declaration check (receiver type plus body text), not a regex over the file.
 - Services: no `ModulithException(statusCode =` other than `Conflict` or `InternalServerError` in `domain`; no `HttpStatusCode.NotFound/BadRequest/UnprocessableEntity/Forbidden/Unauthorized` in `domain`, `outbound` or `inbound` handlers (grep checklist, C 16).
-- No stdlib `error(`, `IllegalStateException`, `IllegalArgumentException` throw in `src/main`; `log.error` only in `ErrorMapping.kt`; no `log.info/debug`.
+- No stdlib `error(`, `IllegalStateException`, `IllegalArgumentException` throw in `src/main`; `log.error` only in the library's error mapping call site; no `log.info/debug`; `// intentional` comment present at the staff booking-existence lookup (Q10).
 - Every `inbound/http` verb line has an `Access`; routing builders `io.ktor.server.routing.get/post/put/delete` not imported in `inbound/`.
 - Every service function has `ctx: RequestContext` first (listener and system entry points build it with `forSystem`); `forSystem` appears only in `OutboxMain`, `BookingListener` and tests.
 - Events: one data class per file in `domain/models` ending `Event`; `outbox`/`audit` tables are written only in `BookingEventPublisher`.
@@ -267,7 +270,7 @@ Gradle invocation) when the two land together.
 | Current | Goes to |
 |---|---|
 | `RoutesTest`, `AuthTest`, `SseTest` | `BookingIntegrationTest`: suites `routes`, `auth`, `sse` (Stove `http`) |
-| `ConfirmTest`, `ChangeTest`, `ReassignTest`, `OutboxTest` | `BookingIntegrationTest` suites `confirm`, `change`, `reassign`, `outbox` (service level through `BookingWiring`; the worker against a local fake SendGrid) |
+| `ConfirmTest`, `ChangeTest`, `ReassignTest`, `OutboxTest` | `BookingIntegrationTest` suites `confirm`, `change`, `reassign`, `outbox` (service level through `BookingWiring`; the worker against the WireMock SendGrid stub) |
 | `BranchLockTest` | `BookingIntegrationTest` suite `branch lock` (concurrency needs a real DB) |
 | `FreeTimesTest` | `BookingUnitTest` suite `free times` (pure maths, no DB if possible; the DB-loading cases stay in integration) |
 | `MigrationsTest` | `BookingIntegrationTest` suite `migrations` |
@@ -277,27 +280,27 @@ Gradle invocation) when the two land together.
 ## Other surfaces
 
 - **Outbox worker main:** `booking.OutboxMainKt` replaces `booking.outbox.OutboxMainKt` in `compose.yaml` (lines 191, 199) and `docs`. It loads `AppConfig`, builds the `CompositionRoot`, makes `RequestContext.forSystem(OUTBOX, "outbox-worker")` once per cycle at the entry, and calls `BookingListener.onOutboxTick`. Same image, same retry on `SQLException`, same 1 s idle sleep and hourly prune.
-- **Web apps:** `web/customer/src/api.ts` (+ `api.test.ts`): error key `code`, branch list `items`, and the `409` branch already handles `nearby`; 422 no longer occurs. `web/staff/src/api.ts` already treats 409 as stale and other non-OK as errors; the staff `403`-for-unknown-booking case needs no change. No codegen client is added (hand-written clients stay; OpenAPI is available if one is wanted later).
+- **Web apps:** `web/customer/src/api.ts` (+ `api.test.ts`): error key `code`, branch list `items`, and the `409` branch already handles `nearby`; 422 no longer occurs. `web/staff/src/api.ts` already treats 409 as stale and other non-OK as errors, and reads `items`. No codegen client is added (hand-written clients stay; OpenAPI is available if one is wanted later). The 409 `booking_not_found` for staff needs no web change.
 - **Scripts:** `scripts/*.sh` hold no class names and no 404/422 assertions (checked); `storm.sh` and `retry.sh` read 201/409 only. Re-checked in step 9.
 - **Docs (`docs/tier-1/`):** `architecture.md` (target tree, Components table class names, Database layer, Lock order file refs), `routes.md` (auth column becomes policy names, error table per "Behaviour that changes", paging, `GET /openapi.json`), `flows.md` (sequences use the services and `BookingEventPublisher`), `auth.md` (policies replace `staffFor`, 401/403 come from the verb), `observability.md` (WARN/ERROR only, ERROR only for 5xx at `ErrorMapping`, status-code metrics change), `README.md` (Known gaps table, `.kt` references). Each file's `.kt:line` citations are regenerated from the new tree.
-- **Build:** new runtime dependencies: `ktor-server-resources`, `ktor-server-routing-openapi`, `ktor-openapi-schema`, `kotlinx-serialization-hocon` (all on the Ktor 3.6.0 / kotlinx lines Tier 1 already pins). Test: Konsist 0.17.3, TestBalloon, Kotest assertions, Stove `ktor` and `http`. Removed: JUnit and `kotlin.test` runner use. No framework library, no Mongo, no Spring.
+- **Build:** libraries: `za.skadush.framework:framework` 0.9.0 from GitHub Packages (Mongo excluded; see "Reading of the framework-kernel rule"). Gradle plugin: `za.skadush.codegen` 0.4.6 from GitHub Packages (`pluginManagement`), with `:api-model` as a second Gradle project (step 2) and specs in `src/codegenSpec/kotlin`. Both repositories need `gh.user`/`gh.token` or `GH_PACKAGES_USER`/`GH_PACKAGES_TOKEN`. New runtime dependencies: `ktor-server-resources`, `ktor-server-routing-openapi`, `ktor-openapi-schema` (on the Ktor 3.6.0 / kotlinx lines Tier 1 already pins); HOCON comes with the library's `ConfigLoader`. Test: Konsist 0.17.3, TestBalloon, Kotest assertions, Stove `ktor` and `http` with Testcontainers (Postgres 17, WireMock). Removed: JUnit and `kotlin.test` runner use. No Mongo, no Spring.
 
-## Open questions
+## Decisions
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
-| Q1 | Library or re-implement (`framework-kernel`)? The library is Mongo-bound, Kotlin 2.3, and would be a build requirement. | Re-implement the small shapes in `platform/framework` (mode 3), same names and signatures, no copied source. |
-| Q2 | Reference says "no roles, authorizer + permissions on scopes". Tier 1 has role per branch assignment. | Keep two role values in data; expose only capability-named `Policy` objects. Build the full authorizer when a third role or a catalogue endpoint is needed. |
-| Q3 | Stove normally starts containers; Tier 1 tests use a shared Postgres by `TEST_DB_URL`. | Stove in provided mode against that Postgres; no testcontainers. The SendGrid fake stays a local in-test HTTP server, not WireMock. |
-| Q4 | `ModulithException` has no place for the public `nearby` list. Reference body is `{code, message, violations}`. | Add one optional `body: JsonObject` to `ModulithException`, merged top-level into the response; rename the key `error` to `code`. The only extra today is `nearby`. |
-| Q5 | Reference bans `Clock` injection; Tier 1 rules are time-dependent and tests use fixed 2030 dates. | Keep `Clock` as a wiring constructor argument and say so in the module `CLAUDE.md` as a deliberate deviation. |
-| Q6 | Which collection routes must be paged? Reference pages all but SSE. | Page `/branches` and `advisors`. Calendar, closures and shifts require a window and stay unpaged in a named, reasoned bounded list. |
-| Q7 | Reference logs ERROR for every `ModulithException`. A booking storm makes thousands of 409s. | ERROR for 5xx only; 409 counted by OTel HTTP metrics, no log line. |
-| Q8 | Retention (C 9a) and the upgrade test (C 14a) do not map. | Reject both now; add a retention row to the roadmap only if the spec states a limit on `customer.email` or `audit`. |
-| Q9 | Reference wants a `what — why` comment per step; the user's `kotlin-conventions` wants non-obvious only, 9-word sentences. | The user's rule wins; use `what — why` where a comment is warranted. |
-| Q10 | Staff on an unknown booking or branch: 404 before 403 today. A policy runs first and cannot tell unknown from unassigned. | 403 `not_assigned` for both; it avoids leaking which ids exist. `booking_not_found` 409 stays for customers on a booking that is not theirs. |
-| Q12 | Response models (`BookingView`, `AdvisorView` ...) are `@Serializable` domain classes returned directly; the reference keeps wire shapes in `inbound/http/models`. | Keep them in `domain/models` with `@Serializable` (kotlinx is not a driver, no mapping layer for identical fields); add a separate response class only where wire and domain differ, as `FreeTimesResponse`. |
-| Q11 | Typed id value classes touch every signature and fixture. | Adopt in step 4 only for `BranchId`, `AdvisorId`, `SkillId`, `BookingId`; leave customer and type ids as `UUID` unless a mix-up shows. |
+| Q1 | Library or re-implement (`framework-kernel`)? | Library dependency (mode 1): `za.skadush.framework:framework` 0.9.0 from GitHub Packages. No `platform/framework` re-implementation. Risks: Kotlin 2.3 library on Kotlin 2.4.21, Mongo-bound (step 1 checks transitives and excludes Mongo), GitHub Packages access needed (no credentials on this box, `gh` not installed). The "never a required build dependency" rule is waived by the user. |
+| Q2 | Authorizer shape. | Full authorizer: operations, permission definitions, role grants, membership, seed ledger (append-only `applyOnce`), boot check that every declared `Operation` has a catalogue row. Uses the library's types where they exist. Step 4d. |
+| Q3 | Stove and the test database. | Stove starts its own containers: Postgres 17 and WireMock for SendGrid. |
+| Q4 | Where does `nearby` go in the error body? | One optional `body` on the exception, merged top-level into the response; key `error` renamed `code`; `nearby` is the only extra. |
+| Q5 | `Clock` injection. | Keep `Clock` injected, a declared deviation stated in the module `CLAUDE.md`. |
+| Q6 | Which collection routes are paged? | Every collection route, not only `/branches` and advisors. |
+| Q7 | Logging of 409. | 409 logged at WARN; ERROR only for 5xx. |
+| Q8 | Retention and upgrade test. | PII retention is a later cleanup, added as a roadmap row (`customer.email`, outbox payload, `audit.who`). The upgrade test is rejected for now. |
+| Q9 | Comment rule. | The user's `kotlin-conventions` rule wins; `what — why` form where a comment is warranted. |
+| Q10 | Staff on an unknown booking. | 409 `booking_not_found` before the 403 branch check. The code carries an explicit comment that staff seeing which bookings exist on any branch is intentional. |
+| Q11 | Typed ids. | Value classes for every entity, including customer and appointment type ids. |
+| Q12 | Response models. | Domain models stay plain. Routes return `<X>Response` classes in `inbound/http/models`, generated by the `za.skadush.codegen` Gradle plugin 0.4.6 (GitHub Packages, in `pluginManagement`), specs in `src/codegenSpec/kotlin` run against the compiled models in a separate `:api-model` subproject, output in `build/generated/codegen`. This makes Tier 1 a multi-project build (step 2). |
 
 ## Landing
 
