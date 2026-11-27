@@ -35,6 +35,8 @@ The Tier 1 statement "no custom metrics" no longer holds. There is no Alertmanag
 
 The warm-up pass is explicit: a cold cache plus cold pool after the seed gave a p99 of 255 ms against 9.8 ms warm, a stampede of first reads, not a steady-state cost. The pool is 20 connections (`DB_POOL_SIZE` in `.env`). The script fails when Prometheus has no cache or pool-wait data, and reads oha's p99 in ms or sec. The seed must run on a fresh database: `seed-t2.sh` fails when a branch has no advisor for a skill.
 
-The run needs 120 s because the first minute fills the 7,200 hot keys: each key misses at most once per TTL, so the hit
-rate approaches 1 - (misses / views) = about 88% over two minutes and cannot reach 80% in 30 s. `steady-t2.sh` needs `oha`
+What the hit rate means. After the warm-up nothing expires within the 120 s run (TTL 5 min), so the measured rate counts only
+eviction misses and is above steady state. The script therefore prints the measured rate and a steady-state estimate that
+subtracts the TTL term, `PODS x 7,200 / TTL seconds` misses/s per 1,000 views/s (default 2 pods, 300 s: 0.048), and gates
+on the estimate. Running a full TTL cycle would take 5+ minutes; the estimate is the honest shortcut. `steady-t2.sh` needs `oha`
 with `--urls-from-file`, `psql`, and Prometheus on `:9090`.

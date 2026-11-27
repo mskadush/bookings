@@ -1,6 +1,6 @@
 # Tier 2
 
-Tier 2 is Tier 1 plus one change: a Caffeine cache inside each Ktor for free times (1-minute TTL, evicted on booking and
+Tier 2 is Tier 1 plus one change: a Caffeine cache inside each Ktor for free times (5-minute TTL, evicted on booking and
 rule changes), sized for 800 branches, about 1,000 picker views/s and about 4,000 open SSE streams. Everything else is as in
 [Tier 1](../tier-1/README.md): same Compose services, schema, routes, auth, confirm transaction and outbox. Plan:
 `by-ai/plans/002-tier-2.md`.

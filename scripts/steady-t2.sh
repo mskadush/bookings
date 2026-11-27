@@ -2,7 +2,9 @@
 # T2 steady: 1,000 picker views/s over 800 branches x 3 skills x 3 days, plus 50 confirms/s, through Traefik for DUR seconds.
 # Run scripts/seed-t2.sh first. Pass: read p99 < 200 ms, no errors, all confirms 201, cache hit rate > 80%, pool wait p99 < 100 ms (each needs data).
 # A warm-up pass reads every hot URL once first: the measured run is the steady state, not the cold start after a deploy.
-# DUR defaults to 120: the first minute fills the 7,200 hot keys, so a shorter run cannot reach 80%.
+# DUR defaults to 120. The warm-up fills the cache and the TTL is 5 min, so nothing expires during the run: the measured hit rate
+# counts eviction misses only. The gate uses an estimate that subtracts the TTL misses (PODS x 7,200 keys / TTL s, per 1,000 views/s).
+PODS=${PODS:-2}; TTL_S=${TTL_S:-300}
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 DUR=${DUR:-120}
@@ -51,9 +53,11 @@ W=$(( $(date +%s) - START ))
 prom() { curl -sfG "$PROM/api/v1/query" --data-urlencode "query=$1" | grep -o '"value":\[[^]]*\]' | sed -E 's/.*,"([^"]*)"\]/\1/'; }
 rate=$(prom "sum(increase(booking_cache_requests_total{result=\"hit\"}[${W}s])) / sum(increase(booking_cache_requests_total[${W}s]))")
 [ -n "$rate" ] || fail "no booking_cache_requests_total in Prometheus"
-awk "BEGIN{exit !($rate > 0.8)}" || fail "cache hit rate $rate <= 0.8"
+est=$(awk "BEGIN{print $rate - $PODS * 7200 / $TTL_S / 1000}")
+echo "cache hit rate: measured $rate, steady-state estimate $est (TTL misses subtracted)"
+awk "BEGIN{exit !($est > 0.8)}" || fail "cache hit rate estimate $est <= 0.8 (measured $rate)"
 wait99=$(prom "histogram_quantile(0.99, sum by (le) (rate(booking_db_pool_wait_ms_bucket[${W}s])))")
 [ -n "$wait99" ] && [ "$wait99" != NaN ] || fail "no booking_db_pool_wait_ms_bucket data in Prometheus"
 echo "pool wait p99 (ms): $wait99"
 awk "BEGIN{exit !($wait99 < 100)}" || fail "pool wait p99 ${wait99} ms >= 100 ms"
-pass "steady-t2: p99 ${ms} ms, hit rate $rate, $nok/$N confirms 201, pool wait p99 ${wait99} ms"
+pass "steady-t2: p99 ${ms} ms, hit rate $rate (estimate $est), $nok/$N confirms 201, pool wait p99 ${wait99} ms"

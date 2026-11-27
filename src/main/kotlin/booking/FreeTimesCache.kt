@@ -14,7 +14,9 @@ import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.LongAdder
 
-private val TTL: Duration = Duration.ofMinutes(1)
+/** Safety net only: eviction is precise on every write, and a LISTEN reconnect clears everything. */
+private val TTL: Duration = Duration.ofMinutes(TTL_MINUTES)
+private const val TTL_MINUTES = 5L
 private const val MAX_BRANCHES = 1_000L
 private val RESULT = AttributeKey.stringKey("result")
 
