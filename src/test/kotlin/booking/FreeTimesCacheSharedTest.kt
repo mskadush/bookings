@@ -87,3 +87,23 @@ class FreeTimesCacheSharedTest {
         assertEquals(1, loads, "the shared level still held it")
     }
 }
+
+class RedisEvictSharedTest {
+    @Test
+    fun `a commit drops the changed days only, a schedule write drops the branch`() {
+        val url = System.getenv("TEST_REDIS_URL")
+        Assumptions.assumeTrue(url != null, "TEST_REDIS_URL is not set")
+        val redis = redisOf(RedisConfig(emptySet(), "booking", url!!))
+        redis.use { it.flushDB() }
+        val shared = RedisSharedDays(redis)
+        val other = sample().copy(day = DAY.plusDays(1))
+        shared.put(1, 2, sample())
+        shared.put(1, 3, sample())
+        shared.put(1, 2, other)
+        val commit = RedisCommit(redis)
+        commit(1, emptyList(), setOf(DAY))
+        assertEquals(listOf(null, null, other), listOf(shared.get(1, 2, DAY), shared.get(1, 3, DAY), shared.get(1, 2, other.day)))
+        commit(1, emptyList(), null)
+        assertEquals(null, shared.get(1, 2, other.day))
+    }
+}
