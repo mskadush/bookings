@@ -127,7 +127,9 @@ fun Route.pickerRoutes(db: Db, clock: Clock, cache: FreeTimesCache) {
         call.respond(
             db.reading {
                 val type = appointmentType(typeId)
-                val data = cache.day(branchId, type.skillId, day) { loadDay(branchId, type.skillId, branchInfo(branchId), day) }
+                val data = cache.day(branchId, type.skillId, day) {
+                    loadDay(branchId, type.skillId, branchInfo(branchId), day)
+                }
                 val starts = data.freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), clock.instant())
                 FreeTimesResponse(data.zone.id, starts.map { it.toString() })
             },
