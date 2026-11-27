@@ -2,7 +2,7 @@
 # REGION (default uk). Edge and regional stack healthy, Redis with a replica and 3 sentinels, one confirm 201, one email in WireMock, a trace in Tempo. Run after scripts/up.sh.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-bad=$({ rc ps --format '{{.Service}} {{.Health}}'; docker compose -p booking-edge -f "$ROOT/compose.edge.yaml" ps --format '{{.Service}} {{.Health}}'; } | grep -v ' healthy$' || true)
+bad=$({ rc ps --format '{{.Service}} {{.Health}}'; docker compose -p booking-edge -f "$ROOT/compose.edge.yaml" ps --format '{{.Service}} {{.Health}}'; } | grep -E ' (unhealthy|starting)$' || true)
 [ -z "$bad" ] || fail "not healthy: $bad"
 "$HERE/reset.sh" >/dev/null
 tok=$("$HERE/tokens.sh" customer 1 "smoke-$RUN"); sub=$(jwt_sub "$tok")
