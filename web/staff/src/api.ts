@@ -22,3 +22,12 @@ export async function act(id: number, what: 'cancel' | { status: 'COMPLETED' | '
   if (!r.ok) throw new Error(`${path}: ${r.status}`)
   return true
 }
+
+export type Assignment = { branchId: number; role: string }
+
+/** The caller's staff assignments valid today, ordered by branch. */
+export async function me(): Promise<Assignment[]> {
+  const r = await fetch(`${API}/staff/me`, { headers: headers() })
+  if (!r.ok) throw new Error(`me: ${r.status}`)
+  return r.json()
+}

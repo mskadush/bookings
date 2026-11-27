@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { act, calendar, type Booking } from './api'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { act, calendar, me, type Assignment, type Booking } from './api'
 import { finishLogin, login, logout, token } from './auth'
 import { API } from './env'
 import { stream } from './stream'
@@ -10,13 +10,9 @@ const clientId = ref('staff-1-1')
 const rows = ref<Booking[]>([])
 const msg = ref('')
 const ac = new AbortController()
+const branches = ref<Assignment[]>([])
+const branch = ref(0)
 
-// Seed convention: staff subjects are staff-<branch>-<n>, and the assignment is for that branch.
-const branch = computed(() => {
-  const t = token()
-  const sub: string = t ? JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub : ''
-  return Number(sub.split('-')[1])
-})
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { timeStyle: 'short' })
 
 async function refetch() {
@@ -36,6 +32,12 @@ async function run(b: Booking, what: Parameters<typeof act>[1]) {
   }
   await refetch()
 }
+async function start(id: number) {
+  branch.value = id
+  await refetch()
+  // The stream refetches on connect, on every event (RESYNC included) and after each reconnect.
+  stream(`${API}/staff/branches/${id}/events`, token()!, refetch, ac.signal)
+}
 const out = () => { logout(); authed.value = false; ac.abort() }
 
 onMounted(async () => {
@@ -44,17 +46,26 @@ onMounted(async () => {
   } catch (e) {
     msg.value = String(e)
   }
-  // The stream refetches on connect, on every event (RESYNC included) and after each reconnect.
-  if (authed.value) stream(`${API}/staff/branches/${branch.value}/events`, token()!, refetch, ac.signal)
+  if (!authed.value) return
+  try {
+    branches.value = await me()
+    if (branches.value.length === 1) await start(branches.value[0].branchId)
+  } catch (e) {
+    msg.value = String(e)
+  }
 })
 onUnmounted(() => ac.abort())
 </script>
 
 <template>
-  <h1>Branch {{ authed ? branch : '' }} today</h1>
+  <h1>Branch {{ branch || '' }} today</h1>
   <p v-if="msg" class="err">{{ msg }}</p>
   <template v-if="!authed">
     <input v-model="clientId" /> <button @click="login(clientId)">Log in</button>
+  </template>
+  <p v-else-if="!branches.length">No branch assigned.</p>
+  <template v-else-if="!branch">
+    <button v-for="a in branches" :key="a.branchId" @click="start(a.branchId)">Branch {{ a.branchId }} ({{ a.role }})</button>
   </template>
   <ul v-else>
     <li v-for="b in rows" :key="b.id">
