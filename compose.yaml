@@ -33,7 +33,7 @@ x-appenv: &appenv
   CUSTOMER_JWKS_URL: ${CUSTOMER_JWKS_URL}
   STAFF_ISSUER: ${STAFF_ISSUER}
   STAFF_JWKS_URL: ${STAFF_JWKS_URL}
-  SENDGRID_BASE_URL: http://wiremock:8080
+  SENDGRID_URL: http://wiremock:8080
   SENDGRID_API_KEY: test
   MAIL_FROM: booking@bank.test
   OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
@@ -130,6 +130,13 @@ services:
       JSON_CONFIG_PATH: /config/config.json
     volumes: ["./infra/mock-idp/config.json:/config/config.json:ro"]
     ports: ["8081:8080"]
+    # Browsers reach the IdP as idp.localhost:8000, so tokens carry that issuer (see .env).
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.idp.rule: Host(`idp.localhost`)
+      traefik.http.routers.idp.entrypoints: web
+      traefik.http.routers.idp.middlewares: cors
+      traefik.http.services.idp.loadbalancer.server.port: "8080"
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/customer/.well-known/openid-configuration || curl -sf http://127.0.0.1:8080/customer/.well-known/openid-configuration"], interval: 5s, timeout: 3s, retries: 10, start_period: 10s }
   wiremock:
     <<: *base
@@ -147,6 +154,10 @@ services:
       traefik.enable: "true"
       traefik.http.routers.api.rule: Host(`api.localhost`)
       traefik.http.routers.api.entrypoints: web
+      traefik.http.routers.api.middlewares: cors
+      traefik.http.middlewares.cors.headers.accesscontrolalloworiginlist: "http://customer.localhost:8000,http://staff.localhost:8000"
+      traefik.http.middlewares.cors.headers.accesscontrolallowheaders: Authorization,Content-Type
+      traefik.http.middlewares.cors.headers.accesscontrolallowmethods: GET,POST,OPTIONS
       traefik.http.services.api.loadbalancer.server.port: "8080"
       traefik.http.services.api.loadbalancer.healthcheck.path: /healthz
       traefik.http.services.api.loadbalancer.healthcheck.interval: 2s
@@ -163,6 +174,10 @@ services:
       traefik.enable: "true"
       traefik.http.routers.api.rule: Host(`api.localhost`)
       traefik.http.routers.api.entrypoints: web
+      traefik.http.routers.api.middlewares: cors
+      traefik.http.middlewares.cors.headers.accesscontrolalloworiginlist: "http://customer.localhost:8000,http://staff.localhost:8000"
+      traefik.http.middlewares.cors.headers.accesscontrolallowheaders: Authorization,Content-Type
+      traefik.http.middlewares.cors.headers.accesscontrolallowmethods: GET,POST,OPTIONS
       traefik.http.services.api.loadbalancer.server.port: "8080"
       traefik.http.services.api.loadbalancer.healthcheck.path: /healthz
       traefik.http.services.api.loadbalancer.healthcheck.interval: 2s

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # tokens.sh customer N [PREFIX]   -> N customer tokens, one per line (subject = PREFIX-i)
-# tokens.sh staff [SUBJECT...]    -> one staff token per subject (default staff-1-1, manager of branch 1)
+# tokens.sh staff [SUBJECT...]    -> one staff token per subject (default staff-1-1: manager of branch 1 in the seed)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-mint() { # issuer client_id ; Host header makes the token's iss match what the API checks
-  curl -sf -H "Host: mock-idp:8080" -d "grant_type=client_credentials&client_id=$2&client_secret=x" \
+mint() { # issuer client_id ; Host header makes the iss match the browser-facing issuer the API checks
+  curl -sf -H "Host: idp.localhost:8000" -d "grant_type=client_credentials&client_id=$2&client_secret=x" \
     "$IDP/$1/token" | grep -o '"access_token" *: *"[^"]*"' | cut -d'"' -f4
 }
 export -f mint; export IDP
