@@ -19,7 +19,7 @@ enum class Hit { VIEW, ATTEMPT, CONFLICT }
 data class Counts(val views: Long, val attempts: Long, val conflicts: Long)
 
 /** The waiting room's state: is it on, who waits, who was admitted, what the branch saw. Redis in production. */
-interface RoomStore {
+interface RoomStore : RoomCounters {
     fun active(branchId: Long): Boolean
 
     /** Marks the room on for a short while (the controller renews it), or off. */
@@ -31,8 +31,7 @@ interface RoomStore {
     /** One-based place in the queue, or null if not queued. */
     fun position(branchId: Long, subject: String): Long?
 
-    /** How many wait. Redis answers it from the queue; stores may override with something cheaper. */
-    fun queued(branchId: Long): Long = head(branchId, Int.MAX_VALUE).size.toLong()
+    fun queued(branchId: Long): Long
 
     /** The first [limit] waiting customers, in order. */
     fun head(branchId: Long, limit: Int): List<Pair<String, Want>>
@@ -43,7 +42,10 @@ interface RoomStore {
     fun admit(branchId: Long, subject: String, token: Admission, ttl: Duration)
 
     fun admitted(branchId: Long, subject: String): Admission?
+}
 
+/** What the picker and confirm routes saw of a branch, in 10-second buckets. */
+interface RoomCounters {
     fun hit(branchId: Long, kind: Hit)
 
     fun window(branchId: Long): Counts
@@ -64,7 +66,9 @@ private fun Clock.bucket() = instant().epochSecond / BUCKET_SECONDS
  * `q` (sorted set, score from a counter), `want` (hash), `adm:<subject>` (TTL = hold), and 10-second counters.
  * Queue keys expire after 30 minutes without a join: the queue is minutes of data, lost data means "join again".
  */
-class RedisRoomStore(private val redis: Redis, private val clock: Clock = Clock.systemUTC()) : RoomStore {
+class RedisRoomStore(private val redis: Redis, clock: Clock = Clock.systemUTC()) :
+    RoomStore,
+    RoomCounters by RedisCounters(redis, clock) {
     override fun active(branchId: Long) = redis.safely(false) { it.exists(key(branchId, "on")) }
 
     override fun setActive(branchId: Long, on: Boolean) = redis.use { j ->
@@ -81,6 +85,8 @@ class RedisRoomStore(private val redis: Redis, private val clock: Clock = Clock.
         j.expire(w, QUEUE_SECONDS)
         Unit
     }
+
+    override fun queued(branchId: Long) = redis.safely(0L) { it.zcard(key(branchId, "q")) }
 
     override fun position(branchId: Long, subject: String) =
         redis.safely(null) { j -> j.zrank(key(branchId, "q"), subject)?.plus(1) }
@@ -106,7 +112,10 @@ class RedisRoomStore(private val redis: Redis, private val clock: Clock = Clock.
     override fun admitted(branchId: Long, subject: String) = redis.safely(null) { j ->
         j.get(key(branchId, "adm:$subject"))?.let { Json.decodeFromString(Admission.serializer(), it) }
     }
+}
 
+/** [RoomCounters] on Redis: one counter per kind and bucket, expiring on its own. */
+class RedisCounters(private val redis: Redis, private val clock: Clock) : RoomCounters {
     override fun hit(branchId: Long, kind: Hit) {
         redis.safely(Unit) { j ->
             val counter = counter(branchId, kind, clock.bucket())
