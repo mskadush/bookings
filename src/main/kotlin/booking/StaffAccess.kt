@@ -55,7 +55,9 @@ fun Route.staffMeRoute(db: Db, clock: Clock) {
         val today = LocalDate.now(clock)
         val sql = "SELECT branch_id, role FROM staff_assignment " +
             "WHERE staff_subject = ? AND valid_from <= ? AND valid_to >= ? ORDER BY branch_id"
-        val rows = db.reading { c -> c.query(sql, subject, today, today) { Assignment(it.getLong(1), it.getString(2)) } }
+        val rows = db.reading { c ->
+            c.query(sql, subject, today, today) { Assignment(it.getLong(1), it.getString(2)) }
+        }
         call.respond(rows)
     }
 }
