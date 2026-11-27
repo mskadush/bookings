@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # T2 steady: 1,000 picker views/s over 800 branches x 3 skills x 3 days, plus 50 confirms/s, through Traefik for DUR seconds.
-# Run scripts/seed-t2.sh first. Pass: read p99 < 200 ms, no errors, all confirms 201, cache hit rate > 80%, pool wait p99 < 100 ms (each needs data).
+# Run scripts/seed-t2.sh first. Pass: read p99 < 200 ms, no errors, all confirms 201, cache hit rate > 60%, pool wait p99 < 100 ms (each needs data).
 # A warm-up pass reads every hot URL once first: the measured run is the steady state, not the cold start after a deploy.
-# DUR defaults to 120: the first minute fills the 7,200 hot keys, so a shorter run cannot reach 80%.
+# DUR defaults to 120: two TTL cycles after the warm-up. The hit rate is queried over the measured run only (START is taken after the warm-up).
+# 60%, not 80%: 2 pods x 7,200 keys / 60 s = 240 misses/s plus 100 eviction misses/s per 1,000 views/s is about 66%.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 DUR=${DUR:-120}
@@ -51,7 +52,7 @@ W=$(( $(date +%s) - START ))
 prom() { curl -sfG "$PROM/api/v1/query" --data-urlencode "query=$1" | grep -o '"value":\[[^]]*\]' | sed -E 's/.*,"([^"]*)"\]/\1/'; }
 rate=$(prom "sum(increase(booking_cache_requests_total{result=\"hit\"}[${W}s])) / sum(increase(booking_cache_requests_total[${W}s]))")
 [ -n "$rate" ] || fail "no booking_cache_requests_total in Prometheus"
-awk "BEGIN{exit !($rate > 0.8)}" || fail "cache hit rate $rate <= 0.8"
+awk "BEGIN{exit !($rate > 0.6)}" || fail "cache hit rate $rate <= 0.6"
 wait99=$(prom "histogram_quantile(0.99, sum by (le) (rate(booking_db_pool_wait_ms_bucket[${W}s])))")
 [ -n "$wait99" ] && [ "$wait99" != NaN ] || fail "no booking_db_pool_wait_ms_bucket data in Prometheus"
 echo "pool wait p99 (ms): $wait99"

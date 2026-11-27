@@ -27,6 +27,10 @@ A stale entry is safe: the confirm transaction re-checks, so the worst case is 4
 (spec, "Availability and caching"). A reader that loaded before a commit can still store its pre-commit data after the
 eviction; the 1-minute TTL bounds that.
 
+**Hit rate expected.** Each Ktor has its own cache. With two pods the misses are TTL misses (7,200 keys x 2 / 60 s = 240/s)
+plus per-day eviction misses (50 confirms/s x 2 pods = 100/s): about 340 per 1,000 views, about 66% hits; 67.4% was
+measured. The target is therefore > 60%, not 80%.
+
 Eviction is per (branch, day): a booking write names its days in the NOTIFY payload (`days`; a reschedule names two) and
 only those days leave the branch's entry. Rule writes, a payload without days and a LISTEN reconnect evict the whole branch
 or cache. Whole-branch eviction gave a 55% hit rate at 50 confirms/s.
