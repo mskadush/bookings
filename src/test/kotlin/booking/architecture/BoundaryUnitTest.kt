@@ -1,0 +1,180 @@
+package booking.architecture
+
+import com.lemonappdev.konsist.api.Konsist
+import com.lemonappdev.konsist.api.declaration.KoFileDeclaration
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private val main: List<KoFileDeclaration> = Konsist.scopeFromDirectory("src/main/kotlin").files
+private val models: List<KoFileDeclaration> = Konsist.scopeFromDirectory("api-model/src/main/kotlin").files
+
+private fun KoFileDeclaration.inLayer(layer: String) = "/modules/booking/$layer/" in path
+private fun KoFileDeclaration.importNames() = imports.map { it.name }
+private fun KoFileDeclaration.code() = text.lines().filterNot {
+    it.trimStart().let { line -> line.startsWith("*") || line.startsWith("/*") || line.startsWith("//") }
+}
+
+private fun List<KoFileDeclaration>.codeLines(match: Regex) =
+    flatMap { f -> f.code().filter { match.containsMatchIn(it) }.map { "${f.name}: ${it.trim()}" } }
+
+private val DRIVERS =
+    listOf("org.jetbrains.exposed", "java.sql", "javax.sql", "org.postgresql", "com.zaxxer", "io.ktor.server")
+private val SCHEDULE_WRITE = Regex(
+    "\\b(OpeningHours|Closures|AdvisorShifts|AdvisorSkills|Advisors)\\." +
+        "(insert|insertIgnore|upsert|update|deleteWhere)\\b",
+)
+private val SCHEDULE_REPOSITORIES = setOf("ScheduleRepository", "AdvisorRepository")
+private val BUILDS_BRANCH_TX = Regex("(?<![A-Za-z])BranchTx\\(")
+private val LOCKS_BRANCH = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.for(Update|Share)")
+private val OUTBOX_WRITE = Regex("\\b(Outbox|Audit)\\.insert\\b")
+private val CONSTRUCTOR_NAMES =
+    "BranchLock|BranchNotificationSource|[A-Z]\\w*(Service|Repository|Client|Publisher|Boot|Listener|Policies)"
+private val CONSTRUCTOR = Regex("""\b($CONSTRUCTOR_NAMES)\(""")
+private val DECLARATION = Regex("""^\s*(\*|//|import )|\b(class|fun|object|interface) """)
+private val PLACED = Regex(
+    "^booking/([A-Za-z]+|modules/booking/(domain|domain/models|inbound/http|inbound/http/models|" +
+        "inbound/http/resources|inbound/events|outbound/persistence|outbound/persistence/models|" +
+        "outbound/events|outbound/mail)/[A-Za-z]+|platform/infrastructure/[a-z]+(/[a-z]+)?/[A-Za-z]+)\\.kt$",
+)
+private val DOMAIN_CLASSES = Regex("(.*Service|AuthorizerBoot|SeedBlock|Held)")
+private val HANDLER_STATUSES =
+    Regex("HttpStatusCode\\.(NotFound|BadRequest|UnprocessableEntity|Forbidden|Unauthorized)")
+private val EXCEPTION_STATUS = Regex("statusCode\\s*=\\s*HttpStatusCode\\.(\\w+)")
+private val STDLIB_ERRORS = Regex("(?<![.\\w])error\\(|throw\\s+(IllegalStateException|IllegalArgumentException)")
+private val LOG_NOISE = Regex("\\blog\\.(info|debug)\\b")
+private val VERB = Regex("^\\s*(get|post|put|delete)<\\w+>\\(")
+private val VERB_WITH_ACCESS = Regex("^\\s*(get|post|put|delete)<\\w+>\\(.+?,\\s*\"[a-z-]+:[a-z-]+\"")
+private val ROUTING_BUILDERS = Regex("^io\\.ktor\\.server\\.routing\\.(get|post|put|delete)$")
+private val CTX_FIRST = Regex("suspend fun (\\w+)\\((?!ctx: RequestContext)")
+private val MUTATING_SERVICES =
+    setOf("AdvisorService", "ScheduleService", "BookingChangeService", "BookingConfirmService")
+private val SYSTEM_ENTRY_POINTS = setOf("OutboxMain", "BookingListener")
+
+/**
+ * Documented exceptions to the layout rules, each a file that crosses a layer on purpose:
+ * - `BookingConfirmService` takes the inbound `ConfirmRequest` as its input model.
+ * - `PgRanges` maps the domain `Span` to a Postgres range column.
+ * - `ApiServer`, `OpsRoutes` mount the module's routes: the platform server is the only place that does.
+ */
+private val DOMAIN_MAY_IMPORT_INBOUND = setOf("BookingConfirmService")
+private val PLATFORM_MAY_IMPORT_MODULES = setOf("PgRanges", "ApiServer", "OpsRoutes")
+
+private fun misplaced() = main.filterNot { PLACED.matches(it.path.substringAfter("src/main/kotlin/")) }.map { it.path }
+
+private fun domainImportsInbound() = main.filter { it.inLayer("domain") && it.name !in DOMAIN_MAY_IMPORT_INBOUND }
+    .filter { f -> f.importNames().any { ".inbound." in it } }.map { it.name }
+
+private fun platformImportsModules() =
+    main.filter { "/platform/" in it.path && it.name !in PLATFORM_MAY_IMPORT_MODULES }
+        .filter { f -> f.importNames().any { it.startsWith("booking.modules") } }.map { it.name }
+
+private fun domainDataOutsideModels() = main.filter { it.inLayer("domain") }.flatMap { f ->
+    f.classes(includeNested = false).filter { !DOMAIN_CLASSES.matches(it.name) }.map { "${f.name}: ${it.name}" }
+} + main.filter { it.inLayer("domain") || it.inLayer("inbound") || it.inLayer("outbound") }
+    .filter { f -> f.code().any { it.trimStart().startsWith("data class") } }.map { "${it.name}: data class" }
+
+private fun driverImports(files: List<KoFileDeclaration>, extra: List<String> = emptyList()) = files.flatMap { f ->
+    f.importNames().filter { n -> (DRIVERS + extra).any { n.startsWith(it) } }.map { "${f.name}: $it" }
+}
+
+private fun branchLocking() = main.filter { it.name != "BranchLock" }
+    .filter { BUILDS_BRANCH_TX.containsMatchIn(it.text) || LOCKS_BRANCH.containsMatchIn(it.text) }.map { it.name }
+
+private fun scheduleWrites(): List<String> {
+    val writers = main.flatMap { it.functions() }.filter { SCHEDULE_WRITE.containsMatchIn(it.text) }
+    val misplacedWrites = writers.filter {
+        it.containingFile.name !in SCHEDULE_REPOSITORIES || it.receiverType?.name != "BranchTx"
+    }.map { "${it.containingFile.name}: ${it.name}" }
+    val outsideFunctions = main.filter { f ->
+        SCHEDULE_WRITE.containsMatchIn(f.text) && f.functions().none { SCHEDULE_WRITE.containsMatchIn(it.text) }
+    }.map { "${it.name}: write outside a function" }
+    return misplacedWrites + outsideFunctions
+}
+
+private fun outboxWrites() = main.filter { it.name != "OutboxRepository" && it.name != "AuditRepository" }
+    .filter { OUTBOX_WRITE.containsMatchIn(it.text) }.map { it.name }
+
+private fun constructedOutsideWiring() = main.filter { !it.name.endsWith("Wiring") && it.name != "CompositionRoot" }
+    .flatMap { f ->
+        f.text.lines().filter { !DECLARATION.containsMatchIn(it) && CONSTRUCTOR.containsMatchIn(it) }
+            .map { "${f.name}: ${it.trim()}" }
+    }
+
+private fun domainStatuses() = main.filter { it.inLayer("domain") }.flatMap { f ->
+    EXCEPTION_STATUS.findAll(f.text).map { it.groupValues[1] }
+        .filter { it != "Conflict" && it != "InternalServerError" }.map { "${f.name}: $it" }.toList()
+}
+
+private fun layerCodes() = main.filter { it.inLayer("domain") || it.inLayer("outbound") || it.inLayer("inbound") }
+    .codeLines(HANDLER_STATUSES)
+
+private fun logging() = main.flatMap { f ->
+    f.code().filter { LOG_NOISE.containsMatchIn(it) || ("log.error" in it && f.name != "ErrorGlue") }
+        .map { "${f.name}: ${it.trim()}" }
+}
+
+private fun intentionalNote(): List<String> {
+    val file = main.single { it.name == "StaffAccessService" }
+    return if ("intentional" in file.text) emptyList() else listOf("StaffAccessService lacks the intentional note")
+}
+
+private fun verbsWithoutAccess() = main.filter { it.inLayer("inbound") }.flatMap { f ->
+    f.text.lines().filter { VERB.containsMatchIn(it) && !VERB_WITH_ACCESS.containsMatchIn(it) }
+        .map { "${f.name}: ${it.trim()}" }
+}
+
+private fun routingBuilders() = main.filter { it.inLayer("inbound") }.flatMap { f ->
+    f.importNames().filter { ROUTING_BUILDERS.matches(it) }.map { "${f.name}: $it" }
+}
+
+private fun serviceFunctionsWithoutCtx() = main.filter { it.inLayer("domain") && it.name in MUTATING_SERVICES }
+    .flatMap { f -> CTX_FIRST.findAll(f.text).map { "${f.name}: ${it.groupValues[1]}" }.toList() }
+
+private fun forSystemUses() = main.filter { "forSystem" in it.text && it.name !in SYSTEM_ENTRY_POINTS }.map { it.name }
+
+private fun eventFiles() = main.filter { it.inLayer("domain/models") }.flatMap { f ->
+    val classes = f.classes(includeNested = false)
+    val named = classes.filter { it.name.endsWith("Event") }
+    when {
+        f.name.endsWith("Event") && !(classes.size == 1 && classes.single().name == f.name) ->
+            listOf("${f.name}: ${classes.map { it.name }}")
+        else -> named.filter { it.name != f.name }.map { "${f.name}: ${it.name}" }
+    }
+}
+
+/** Every rule is a list of offenders; a rule holds when its list is empty. */
+internal val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
+    "layout:file-is-placed" to ::misplaced,
+    "layout:domain-no-inbound" to ::domainImportsInbound,
+    "layout:platform-no-module" to ::platformImportsModules,
+    "layout:domain-data-in-models" to ::domainDataOutsideModels,
+    "layout:module-via-domain" to {
+        main.filter { it.inLayer("inbound") }.filter { f -> f.importNames().any { ".outbound." in it } }.map { it.name }
+    },
+    "layout:domain-no-driver" to { driverImports(main.filter { it.inLayer("domain") }) },
+    "layout:no-driver-in-models" to { driverImports(models, listOf("io.ktor")) },
+    "invariant-1:only-BranchLock-builds-BranchTx-and-locks-branches" to ::branchLocking,
+    "invariant-2:schedule-writes-only-in-BranchTx-functions-of-the-schedule-repositories" to ::scheduleWrites,
+    "invariant-3:outbox-and-audit-written-only-by-their-repositories" to ::outboxWrites,
+    "wiring:collaborators-built-only-in-wiring-files" to ::constructedOutsideWiring,
+    "errors:domain-exceptions-are-conflict-or-internal" to ::domainStatuses,
+    "errors:no-handler-status-codes-in-layers" to ::layerCodes,
+    "errors:no-stdlib-error-throws" to { main.codeLines(STDLIB_ERRORS) },
+    "logging:log-error-only-in-ErrorGlue-and-no-info-or-debug" to ::logging,
+    "errors:staff-booking-lookup-is-marked-intentional" to ::intentionalNote,
+    "inbound:every-verb-has-an-access" to ::verbsWithoutAccess,
+    "inbound:no-routing-builders-imported" to ::routingBuilders,
+    "services:mutating-service-functions-take-ctx-first" to ::serviceFunctionsWithoutCtx,
+    "services:forSystem-only-in-system-entry-points" to ::forSystemUses,
+    "events:one-event-class-per-file-ending-Event" to ::eventFiles,
+)
+
+/** Layer rules, the write invariants, and the code-shape checks, over the production sources. */
+class BoundaryUnitTest {
+    @Test
+    fun `every boundary rule holds`() {
+        assertEquals(true, main.size > 50, "the production sources were found")
+        val broken = boundaryRules.mapValues { it.value() }.filterValues { it.isNotEmpty() }
+        assertEquals(emptyMap(), broken)
+    }
+}
