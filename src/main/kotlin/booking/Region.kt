@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 internal const val CUSTOMER_TENANT = "tenant"
-internal const val STAFF_TENANT = "tid"
+internal const val STAFF_TENANT = "bank"
 
 /** The global bank directory: tenant (one per bank) to home region. IDs only, no personal data. */
 class Directory(private val homes: Map<String, String>) {

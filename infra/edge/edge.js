@@ -10,7 +10,7 @@ function tenantOf(r) {
   if (!m) return null;
   try {
     const claims = JSON.parse(Buffer.from(m[1], 'base64url').toString());
-    return claims.tenant || claims.tid || null; // customer tokens carry tenant, Entra staff tokens tid
+    return claims.tenant || claims.bank || null; // customer tokens carry tenant, staff tokens bank
   } catch (e) {
     return null;
   }

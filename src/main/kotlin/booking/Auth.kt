@@ -24,7 +24,7 @@ fun jwks(issuer: String, url: String, audience: String): AuthSetup = {
 }
 
 /**
- * Two providers: bank customers and Entra staff. Branch-level staff checks are plan item W7.
+ * Two providers: bank customers and bank staff. Branch-level staff checks are plan item W7.
  * With [tenants], a token whose tenant is not homed in this region is not authenticated.
  */
 fun Application.installAuth(customer: AuthSetup, staff: AuthSetup, tenants: TenantGuard?) {

@@ -33,7 +33,7 @@ flowchart TB
 
 | Piece | Tier 3 | Files |
 |---|---|---|
-| Edge | nginx with an njs script reads the `tenant` (customer) or `tid` (staff) claim and proxies `api.localhost` to `traefik-<region>`. No token: uk (preflight, health). Unknown tenant: 403. Logs method, path, status, region only | `infra/edge/{nginx.conf,edge.js,directory.json}`, `compose.edge.yaml` |
+| Edge | nginx with an njs script reads the `tenant` (customer) or `bank` (staff) claim and proxies `api.localhost` to `traefik-<region>`. No token: uk (preflight, health). Unknown tenant: 403. Logs method, path, status, region only | `infra/edge/{nginx.conf,edge.js,directory.json}`, `compose.edge.yaml` |
 | Bank directory | `bankId` to region, a JSON file shared by the edge and every API. The `bank` table has no `regionId`: the directory is the single source | `infra/edge/directory.json`, `Region.kt` |
 | Region stack | Tier 1 compose, parameterised by `REGION`, run as project `booking-<region>`. Web apps and IdP moved to the edge compose; Grafana became global | `compose.yaml`, `infra/regions/*.env` |
 | Redis | `redis-1` primary, `redis-2` replica, `sentinel-1..3` (quorum 2, down after 3 s). No persistence: everything in it is a copy or minutes old | `compose.yaml`, `Redis.kt` |

@@ -37,7 +37,7 @@
             "aud": [
               "booking"
             ],
-            "tid": "bank-uk"
+            "bank": "bank-uk"
           }
         }
       ]
@@ -77,7 +77,7 @@
             "aud": [
               "booking"
             ],
-            "tid": "bank-de"
+            "bank": "bank-de"
           }
         }
       ]

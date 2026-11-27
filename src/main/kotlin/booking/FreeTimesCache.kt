@@ -39,20 +39,10 @@ class FreeTimesCache(
     fun day(branchId: Long, skillId: Long, day: LocalDate, load: () -> DayData): DayData {
         val entries = branches.get(branchId) { ConcurrentHashMap() }
         val key = DayKey(skillId, day)
-        entries[key]?.let {
-            hits.increment()
-            return it
-        }
-        val remote = shared?.get(branchId, skillId, day)
-        if (remote != null) {
-            hits.increment()
-            return remote.also { entries[key] = it }
-        }
-        misses.increment()
-        return load().also {
-            entries[key] = it
-            shared?.put(branchId, skillId, it)
-        }
+        val local = entries[key]
+        val remote = if (local == null) shared?.get(branchId, skillId, day) else null
+        (if (local != null || remote != null) hits else misses).increment()
+        return local ?: (remote ?: load().also { shared?.put(branchId, skillId, it) }).also { entries[key] = it }
     }
 
     /** Drops every entry of the branch. Call after the change has committed, never before. */

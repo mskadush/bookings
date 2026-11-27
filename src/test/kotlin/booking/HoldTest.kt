@@ -132,6 +132,7 @@ class HoldTest {
 
     @Test
     fun `confirming a hold makes it a booking and queues the mail`() {
+        db.sweepExpiredHolds(EVE.instant().plus(Duration.ofDays(1))) // the database is shared: drop other tests' leftovers
         val f = scarce(db)
         val who = caller(1)
         val hold = assertNotNull(f.hold(who))

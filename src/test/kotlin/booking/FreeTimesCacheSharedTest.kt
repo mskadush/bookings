@@ -1,5 +1,6 @@
 package booking
 
+import org.junit.jupiter.api.Assumptions
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -27,7 +28,9 @@ abstract class SharedDaysContract {
 
     @Test
     fun `a day survives the round trip and a missing day is null`() {
-        val shared = shared() ?: return
+        val store = shared()
+        Assumptions.assumeTrue(store != null, "TEST_REDIS_URL is not set")
+        val shared = store!!
         assertEquals(null, shared.get(1, 2, DAY))
         shared.put(1, 2, sample())
         assertEquals(sample(), shared.get(1, 2, DAY))

@@ -31,7 +31,8 @@ interface RoomStore {
     /** One-based place in the queue, or null if not queued. */
     fun position(branchId: Long, subject: String): Long?
 
-    fun queued(branchId: Long): Long
+    /** How many wait. Redis answers it from the queue; stores may override with something cheaper. */
+    fun queued(branchId: Long): Long = head(branchId, Int.MAX_VALUE).size.toLong()
 
     /** The first [limit] waiting customers, in order. */
     fun head(branchId: Long, limit: Int): List<Pair<String, Want>>
@@ -52,14 +53,18 @@ private fun Want.encode() = "$typeId|$day"
 
 private fun String.toWant() = substringBefore('|').toLong().let { Want(it, LocalDate.parse(substringAfter('|'))) }
 
+private fun key(branchId: Long, name: String) = "wr:$branchId:$name"
+
+private fun counter(branchId: Long, kind: Hit, bucket: Long) = key(branchId, "c:$kind:$bucket")
+
+private fun Clock.bucket() = instant().epochSecond / BUCKET_SECONDS
+
 /**
  * [RoomStore] on the regional Redis. Keys per branch: `on` (with a TTL, so a dead controller turns the room off),
  * `q` (sorted set, score from a counter), `want` (hash), `adm:<subject>` (TTL = hold), and 10-second counters.
  * Queue keys expire after 30 minutes without a join: the queue is minutes of data, lost data means "join again".
  */
 class RedisRoomStore(private val redis: Redis, private val clock: Clock = Clock.systemUTC()) : RoomStore {
-    private fun key(branchId: Long, name: String) = "wr:$branchId:$name"
-
     override fun active(branchId: Long) = redis.safely(false) { it.exists(key(branchId, "on")) }
 
     override fun setActive(branchId: Long, on: Boolean) = redis.use { j ->
@@ -79,8 +84,6 @@ class RedisRoomStore(private val redis: Redis, private val clock: Clock = Clock.
 
     override fun position(branchId: Long, subject: String) =
         redis.safely(null) { j -> j.zrank(key(branchId, "q"), subject)?.plus(1) }
-
-    override fun queued(branchId: Long) = redis.safely(0L) { it.zcard(key(branchId, "q")) }
 
     override fun head(branchId: Long, limit: Int): List<Pair<String, Want>> = redis.use { j ->
         val subjects = j.zrange(key(branchId, "q"), 0, (limit - 1).toLong())
@@ -106,21 +109,17 @@ class RedisRoomStore(private val redis: Redis, private val clock: Clock = Clock.
 
     override fun hit(branchId: Long, kind: Hit) {
         redis.safely(Unit) { j ->
-            val counter = counter(branchId, kind, bucket())
+            val counter = counter(branchId, kind, clock.bucket())
             if (j.incr(counter) == 1L) j.expire(counter, COUNTER_SECONDS)
         }
     }
 
     override fun window(branchId: Long): Counts = redis.use { j ->
-        val now = bucket()
+        val now = clock.bucket()
         fun sum(kind: Hit): Long {
             val keys = (0 until BUCKETS).map { counter(branchId, kind, now - it) }
             return j.mget(*keys.toTypedArray()).sumOf { it?.toLong() ?: 0L }
         }
         Counts(sum(Hit.VIEW), sum(Hit.ATTEMPT), sum(Hit.CONFLICT))
     }
-
-    private fun bucket() = clock.instant().epochSecond / BUCKET_SECONDS
-
-    private fun counter(branchId: Long, kind: Hit, bucket: Long) = key(branchId, "c:$kind:$bucket")
 }

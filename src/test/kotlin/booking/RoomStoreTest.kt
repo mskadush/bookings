@@ -1,5 +1,6 @@
 package booking
 
+import org.junit.jupiter.api.Assumptions
 import java.time.Duration
 import java.time.LocalDate
 import kotlin.test.Test
@@ -17,7 +18,9 @@ abstract class RoomStoreContract {
     private val want = Want(1, LocalDate.of(2030, 1, 8))
 
     private fun each(block: (RoomStore) -> Unit) {
-        store()?.let(block)
+        val store = store()
+        Assumptions.assumeTrue(store != null, "TEST_REDIS_URL is not set")
+        block(store!!)
     }
 
     @Test

@@ -62,7 +62,7 @@ private class Issuer(val name: String) {
 class AuthTest {
     private val db = TestDb.create()
     private val customerIdp = Issuer("https://customers.test")
-    private val staffIdp = Issuer("https://entra.test")
+    private val staffIdp = Issuer("https://staff.test")
     private val jwksServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         for ((path, idp) in mapOf("/customer" to customerIdp, "/staff" to staffIdp)) {
             createContext(path) { ex ->
