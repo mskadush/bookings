@@ -10,7 +10,10 @@ import java.time.ZoneOffset
 import javax.sql.DataSource
 
 /** Pooled Postgres access. Every call borrows a connection and returns it. */
-class Db(val ds: DataSource, val cfg: DbConfig) {
+class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
+    /** Closes the pool. */
+    override fun close() = (ds as? AutoCloseable)?.close() ?: Unit
+
     /** Runs [block] in one transaction: commit on return, rollback on any throw. */
     fun <T> tx(block: (Connection) -> T): T = ds.connection.use { c ->
         c.autoCommit = false

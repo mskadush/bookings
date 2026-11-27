@@ -17,6 +17,13 @@ val TUESDAY: LocalDate = LocalDate.of(2030, 1, 8)
 
 /** One schema per call in the Postgres named by TEST_DB_URL, migrated and dropped at JVM exit. */
 object TestDb {
+    private val open = java.util.concurrent.ConcurrentLinkedQueue<Db>()
+
+    /** Closes every pool made since the last call. A JUnit extension calls it after each test class. */
+    fun closeAll() {
+        generateSequence { open.poll() }.forEach { it.close() }
+    }
+
     fun create(): Db {
         val base = System.getenv("TEST_DB_URL")
             ?: error("set TEST_DB_URL, e.g. jdbc:postgresql://localhost:5432/booking?user=postgres&password=postgres")
@@ -26,6 +33,7 @@ object TestDb {
         val sep = if ('?' in base) '&' else '?'
         val db = connect(DbConfig("$base${sep}currentSchema=$schema,public", "", "", 12))
         db.migrate()
+        open.add(db)
         return db
     }
 
@@ -106,3 +114,8 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
 }
 
 fun caller(n: Int = 0) = Caller("sub-$n-${UUID.randomUUID()}", "c$n@example.com")
+
+/** Closes the connection pools of a test class when it ends, so the suite stays under max_connections. */
+class ClosePools : org.junit.jupiter.api.extension.AfterAllCallback {
+    override fun afterAll(context: org.junit.jupiter.api.extension.ExtensionContext) = TestDb.closeAll()
+}

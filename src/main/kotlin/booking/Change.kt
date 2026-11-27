@@ -54,11 +54,14 @@ private fun stale() = ApiError(HttpStatusCode.Conflict, "stale_version")
 private fun BranchTx.lockRow(id: Long, version: Int, actor: Actor): Row {
     val row = conn.query("$ROW_SQL WHERE b.id = ? AND b.branch_id = ? FOR UPDATE OF b", id, branchId) { it.row() }
         .firstOrNull()
-    if (row == null || (actor.customerSubject != null && actor.customerSubject != row.subject)) {
-        throw ApiError.notFound("booking")
+    val refusal = when {
+        row == null || (actor.customerSubject != null && actor.customerSubject != row.subject) ->
+            ApiError.notFound("booking")
+        row.view.version != version -> stale()
+        row.view.status != "CONFIRMED" -> ApiError(HttpStatusCode.Conflict, "not_confirmed")
+        else -> null
     }
-    if (row.view.version != version) throw stale()
-    if (row.view.status != "CONFIRMED") throw ApiError(HttpStatusCode.Conflict, "not_confirmed")
+    if (refusal != null || row == null) throw refusal ?: ApiError.notFound("booking")
     return row
 }
 
@@ -86,7 +89,7 @@ private fun BranchTx.tryUpdate(row: Row, advisorId: Long, to: Target): BookingVi
                 "version = version + 1 WHERE id = ? AND version = ?",
             advisorId, to.slot.start, to.slot.end, to.day, row.view.id, row.view.version,
         )
-        if (rows == 0) throw stale()
+        check(rows == 1) { "booking changed under its row lock" }
         conn.releaseSavepoint(savepoint)
         row.moved(advisorId, to)
     } catch (e: SQLException) {
