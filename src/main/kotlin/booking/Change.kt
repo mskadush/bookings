@@ -83,7 +83,7 @@ internal fun BranchTx.setStatus(row: Row, status: String, mail: Boolean, who: St
         it[version] = next
     }
     if (rows == 0) throw stale()
-    record(row.view.id, status, next, who, mail)
+    record(row.view.id, status, next, who, listOf(row.day), mail)
     return BookingView(
         row.view.id, branchId, row.view.advisorId, row.view.typeId, row.view.start, row.view.end,
         row.view.localDate, status, next,
@@ -113,7 +113,7 @@ private fun tryUpdate(row: Row, advisorId: Long, to: Target): BookingView? = try
 /** Gives the booking the first of [advisors] whose slot the exclusion constraint accepts. */
 internal fun BranchTx.moveTo(row: Row, to: Target, advisors: List<Long>, event: String, who: String) =
     advisors.firstNotNullOfOrNull { tryUpdate(row, it, to) }
-        ?.also { record(row.view.id, event, it.version, who) }
+        ?.also { record(row.view.id, event, it.version, who, listOf(row.day, to.day)) }
 
 /** Customer or staff cancels. The time frees at once. */
 fun Db.cancel(id: Long, version: Int, actor: Actor): BookingView =

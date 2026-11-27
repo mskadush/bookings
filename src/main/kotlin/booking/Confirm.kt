@@ -82,7 +82,7 @@ fun Db.confirm(clock: Clock, who: Caller, req: ConfirmRequest): BookingView =
             val booking = day.freeAdvisors(slot)
                 .firstNotNullOfOrNull { tryInsert(customerId, it, type.id, slot, day.day) }
                 ?: throw conflict("slot_taken", nearbyTimes(type, branch, day, start, now))
-            record(booking.id, "CONFIRMED", booking.version, "customer:$customerId")
+            record(booking.id, "CONFIRMED", booking.version, "customer:$customerId", listOf(day.day))
             booking
         }
     }

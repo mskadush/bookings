@@ -2,6 +2,7 @@ package booking
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import io.opentelemetry.api.GlobalOpenTelemetry
 import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Database
@@ -9,6 +10,7 @@ import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.sql.Connection
+import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.sql.DataSource
 
@@ -37,8 +39,8 @@ val ExposedSQLException.violation: Violation? get() = Violation.entries.firstOrN
  * Nested transactions are savepoints and a failed block is never retried, so a constraint clash surfaces at once.
  */
 class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
-    /** Called with the branch id after each branch transaction commits (see [inBranchTx]). */
-    val onBranchCommit = CopyOnWriteArrayList<(Long) -> Unit>()
+    /** Called after each branch commit with the branch and the days it changed, null for all (see [inBranchTx]). */
+    val onBranchCommit = CopyOnWriteArrayList<(Long, Set<LocalDate>?) -> Unit>()
 
     private val database = Database.connect(
         ds,
@@ -70,6 +72,7 @@ fun connect(cfg: DbConfig): Db = Db(
             if (cfg.user.isNotBlank()) username = cfg.user
             if (cfg.password.isNotBlank()) password = cfg.password
             maximumPoolSize = cfg.poolSize
+            metricsTrackerFactory = PoolWaitMetrics(GlobalOpenTelemetry.getMeter("booking"))
         },
     ),
     cfg,

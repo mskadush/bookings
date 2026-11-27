@@ -51,7 +51,9 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
     installAuth(customerAuth, staffAuth)
     val cache = FreeTimesCache().also { it.observe(GlobalOpenTelemetry.getMeter("booking")) }
     db.onBranchCommit.add(cache::evict)
-    val events = BranchEvents(db.cfg) { branchId -> if (branchId == null) cache.clear() else cache.evict(branchId) }
+    val events = BranchEvents(db.cfg) { branchId, payload ->
+        if (branchId == null) cache.clear() else cache.evictFor(branchId, payload)
+    }
     monitor.subscribe(ApplicationStopped) { events.close() }
     routing {
         get("/healthz") { call.respondText("ok") }

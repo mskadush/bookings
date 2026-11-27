@@ -32,9 +32,9 @@ sequenceDiagram
   participant B as "Ktor 2"
   A->>D: "BEGIN, branch lock, change, record (outbox, audit, pg_notify)"
   A->>D: "COMMIT (waits for the sync standby)"
-  A->>A: "onBranchCommit: evict(branch)"
+  A->>A: "onBranchCommit: evict(branch, days)"
   D-->>A: "NOTIFY branch_N: evict again (harmless)"
-  D-->>B: "NOTIFY branch_N: evict(branch)"
+  D-->>B: "NOTIFY branch_N: evict(branch, days)"
 ```
 
 - Which writes: confirm, cancel, reschedule, status change, and every rule write (hours, closure, shift, leave, skill,

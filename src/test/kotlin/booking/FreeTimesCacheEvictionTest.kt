@@ -44,7 +44,7 @@ class FreeTimesCacheEvictionTest {
 
     @Test
     fun `another instance's NOTIFY, also a schedule write's, evicts through the listener`() {
-        BranchEvents(db.cfg) { id -> if (id == null) cache.clear() else cache.evict(id) }.use { events ->
+        BranchEvents(db.cfg) { id, payload -> if (id == null) cache.clear() else cache.evictFor(id, payload) }.use { events ->
             val deadline = System.currentTimeMillis() + WAIT_MILLIS
             while (!events.listening && System.currentTimeMillis() < deadline) Thread.sleep(50)
             assertTrue(events.listening)
