@@ -9,4 +9,4 @@ import java.util.UUID
 
 /** A bookable service: a duration and the skill it needs. */
 @Serializable
-data class AppointmentType(val id: UUID, val name: String, val durationMinutes: Int, val skillId: UUID)
+class AppointmentType(val id: UUID, val name: String, val durationMinutes: Int, val skillId: UUID)

@@ -4,7 +4,7 @@ import java.time.Duration
 import java.time.Instant
 
 /** A half-open time range: start included, end excluded. */
-data class Span(val start: Instant, val end: Instant) {
+class Span(val start: Instant, val end: Instant) {
     init {
         require(start < end) { "empty span $start..$end" }
     }

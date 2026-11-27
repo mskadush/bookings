@@ -167,7 +167,7 @@ class ConfirmTest {
         val f = Fixture(db)
         val who = caller()
         val views = (1..5).map { pool.submit<BookingView> { db.book(f, who, f.at(TUESDAY, 10)) } }.map { it.get(30, TimeUnit.SECONDS) }
-        assertEquals(1, views.toSet().size)
+        assertEquals(1, views.map { it.id }.toSet().size)
         assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
     }
 

@@ -9,7 +9,7 @@ import java.util.UUID
 
 /** A booking as the API shows it. Times are UTC instants. */
 @Serializable
-data class BookingView(
+class BookingView(
     val id: UUID,
     val branchId: UUID,
     val advisorId: UUID,
