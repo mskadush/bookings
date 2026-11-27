@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.AssignmentResponse",
+  "source": "booking.models.Assignment",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "branchId",
+      "type": "booking.models.BranchId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "role",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}

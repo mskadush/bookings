@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.ClosureResponse",
+  "source": "booking.models.Closure",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "id",
+      "type": "booking.models.ClosureId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "from",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "to",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "reason",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}

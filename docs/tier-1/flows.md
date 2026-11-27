@@ -5,55 +5,59 @@ One diagram covers confirm, mail and live update; the sections below cover the r
 ```mermaid
 sequenceDiagram
   participant C as "Customer app"
-  participant A as "API"
+  participant A as "API (BookingRoutes, BookingConfirmService)"
   participant D as "Postgres primary"
   participant O as "Outbox worker"
   participant W as "WireMock (SendGrid)"
   participant S as "Staff app (SSE)"
   C->>A: "POST /bookings {branchId, typeId, start}"
-  A->>D: "BEGIN, branch FOR SHARE"
+  A->>D: "BranchLock.run: BEGIN, branch FOR SHARE"
   A->>D: "upsert customer, customer FOR UPDATE"
   A->>D: "load day (hours, closures, shifts, bookings)"
   alt "customer already has a live booking that day"
     A-->>C: "201 same booking if same branch, type, start, else 409 one_booking_per_day"
   else "free advisor found"
-    A->>D: "INSERT booking (savepoint per advisor)"
-    A->>D: "INSERT outbox, audit, pg_notify branch_N"
+    A->>D: "BookingRepository: INSERT booking (savepoint per advisor)"
+    A->>D: "BookingEventPublisher: INSERT outbox, audit, pg_notify branch_N"
     A->>D: "COMMIT"
     A-->>C: "201 booking view"
     D-->>A: "NOTIFY branch_N (on commit)"
     A-->>S: "data: {bookingId, event, version}"
     S->>A: "GET /staff/branches/N/calendar (refetch)"
-    O->>D: "SELECT unsent FOR UPDATE SKIP LOCKED"
+    O->>D: "BookingListener, MailDeliveryService: SELECT unsent FOR UPDATE SKIP LOCKED"
     O->>W: "POST /v3/mail/send"
     W-->>O: "202"
     O->>D: "UPDATE outbox SET sent_at"
   else "no advisor free"
     A->>D: "reload day, compute nearest 5 starts"
-    A-->>C: "409 slot_taken + nearby"
+    A-->>C: "409 slot_taken + nearby (every 409 logged at WARN)"
   end
 ```
 
-## Confirm (`Confirm.kt:67`)
+## Confirm (`BookingConfirmService.kt:38`)
 
 - Order: branch `FOR SHARE`, customer upsert and `FOR UPDATE`, load day, then checks (`too_soon`, `too_far`,
-  `outside_hours`, `not_on_grid`, `closed`, in that order, `FreeTimes.kt`), insert, outbox, audit, NOTIFY, commit.
+  `outside_hours`, `not_on_grid`, `closed`, in that order, `FreeTimes.kt`; each a 409), insert, outbox, audit, NOTIFY, commit.
 - Replay: the customer row lock serialises a customer's requests. If a live booking exists that local day and has the same
-  branch, type and start, it is returned with 201 and nothing is written (`Confirm.kt:100`); otherwise 409
+  branch, type and start, it is returned with 201 and nothing is written (`BookingConfirmService.kt:49`, `:69`); otherwise 409
   `one_booking_per_day`. Five parallel identical confirms give five 201, one booking, one outbox row (`scripts/retry.sh`).
 - 409 `slot_taken`: every free advisor was tried via savepoint and the exclusion constraint refused (23P01), or none was
-  free. The day is reloaded (the winner has committed) and the 5 nearest free starts go in `nearby` (`Confirm.kt:90`).
+  free. The day is reloaded (the winner has committed) and the 5 nearest free starts go in `nearby` (`BookingConfirmService.kt:53`, `:59`).
 
-## Cancel and reschedule (`Change.kt`)
+## Events (`BookingEventPublisher.kt:14`)
+
+Every booking change builds one event class (`BookingConfirmedEvent`, `BookingCancelledEvent`, `BookingRescheduledEvent`, `AdvisorChangedEvent`, `BookingFinishedEvent`, all `BookingEvent`) and hands it to `BookingEventPublisher.publish` inside the change's own transaction. The publisher writes the outbox row only when the event asks for mail (a COMPLETED or NO_SHOW change writes none), the audit row, and `pg_notify('branch_<id>', {bookingId, branchId, event, version})`. Nothing else writes those three.
+
+## Cancel and reschedule (`BookingChangeService.kt`)
 
 - Both take branch `FOR SHARE`, then the booking row `FOR UPDATE`; the branch id is read from the booking first
-  (`Change.kt:47`). The client sends the `version` it read; a different version gives 409 `stale_version`, never a retry.
+  (`BookingChangeService.kt:77`). The client sends the `version` it read; a different version gives 409 `stale_version`, never a retry.
 - Cancel sets `CANCELLED` and `version+1`, writes outbox and audit; the time is free at once (constraints exclude
   `CANCELLED`). Reschedule keeps the booking's duration, tries its current advisor first, then others, via the same
-  exclusion-constraint savepoint loop; failure gives 409 `slot_taken` with up to 5 nearby starts (`Change.kt:125`).
-- Staff cancel is the same function with the staff label; customers get 404 for bookings that are not theirs.
+  exclusion-constraint savepoint loop; failure gives 409 `slot_taken` with up to 5 nearby starts (`BookingChangeService.kt:71`).
+- Staff cancel is the same function with the staff label; customers get 409 `booking_not_found` for bookings that are not theirs (`BookingChangeService.kt:82`).
 
-## Closure, auto-cancel, reconcile (`Reassign.kt:17`)
+## Closure, auto-cancel, reconcile (`ReassignService.kt:42`)
 
 - `POST closures` runs under branch `FOR UPDATE`, inserts the closure, then `reconcile` for CONFIRMED future bookings
   overlapping it; all in one transaction. Shift, leave, skill revoke and advisor deactivate reconcile that advisor's bookings.
@@ -62,10 +66,10 @@ sequenceDiagram
   free start that day (`RESCHEDULED`) or cancelled.
 - A booking still valid (its advisor free of closure, leave, off-shift) is skipped, so a rerun writes nothing.
   Otherwise: same time with another advisor (`ADVISOR_CHANGED`); else, if a closure covers it, the nearest of 3 free
-  starts that day (`RESCHEDULED`); else `CANCELLED`. Each change writes outbox (mail), audit and NOTIFY as `system`.
+  starts that day (`RESCHEDULED`); else `CANCELLED`. Each change goes through `BookingEventPublisher.publish` (outbox mail, audit, NOTIFY) as `system`.
 - `scripts/closure-race.sh` asserts no live booking overlaps a closure afterwards.
 
-## Outbox delivery (`outbox/Outbox.kt`)
+## Outbox delivery (`MailDeliveryService.kt:27`, `BookingListener.kt:13`)
 
 - Each cycle claims up to 50 unsent rows due now with `FOR UPDATE OF o SKIP LOCKED`, ordered by id, inside one
   transaction held until every send finished; two workers never take the same row.
@@ -73,7 +77,7 @@ sequenceDiagram
 - Delivery is at least once: a crash after the HTTP call and before commit re-sends, and SendGrid has no idempotency key.
   The loop sleeps 1 s only when idle, survives `SQLException` by retrying, and prunes rows sent over 30 days ago hourly.
 
-## SSE stream (`BranchEvents.kt`)
+## SSE stream (`BranchNotificationSource.kt`, `BranchEventsService.kt`)
 
 - One LISTEN connection per API process, opened outside the pool with the same URL; it listens on `branch_<id>` for every
   branch, checks `pg_is_in_recovery()` on each idle poll (1 s) and leaves if the node is no longer primary.

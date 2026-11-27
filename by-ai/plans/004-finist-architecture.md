@@ -2,7 +2,7 @@
 
 **Created**: 2026-11-27 (rebased onto `experiment/tier-1` c41ec5a: models already split into `booking/models`)
 **Supersedes**: none (extends 001-tier-1; behaviour of the confirm transaction, outbox and failover is unchanged)
-**Status**: plan only. No code is written. Q1-Q12 are decided (see "Decisions"). Held work until the code is done and landed as one commit on `review`.
+**Status**: implemented on `experiment/tier-1-finist` (steps 1-9). Not landed: this repo is an experiment and its branches never land. Q1-Q12 are decided (see "Decisions").
 
 ## Alignment
 
@@ -339,5 +339,20 @@ Read from the 0.9.0 POM/module in the Gradle cache and the `0.9.0` tag of `kotli
 
 ## Landing
 
-This file is plan only. Code lands as one commit on `review` via `review-add` after step 9, with all checks green; until
-then `experiment/tier-1-finist` is held work.
+Not applicable. Tier 1 is an experiment: `experiment/tier-1-finist` stays on its branch and is never landed, merged or
+registered with `review-add`.
+
+## Outcome
+
+Implemented on `experiment/tier-1-finist` in nine steps. Where the result differs from the plan:
+
+- **Renames for detekt:** several classes and files were renamed to clear detekt (names, file-name rules), so a few names in the target tree above differ from the code; `docs/tier-1/architecture.md` has the current tree.
+- **Advisor/Schedule split:** advisor skills and the active switch live in `AdvisorService`/`AdvisorRepository`, apart from `ScheduleService`/`ScheduleRepository` (hours, closures, shifts).
+- **Calendar split:** the staff calendar is its own `CalendarService`/`CalendarRepository`, not part of the staff-access or availability classes.
+- **Own `BookingOperation` class:** the permission operations are a class in `domain/models` (`Operations.kt`, `Permissions.kt`), not the library's.
+- **Six event classes, not five:** `BookingConfirmedEvent`, `BookingCancelledEvent`, `BookingRescheduledEvent`, `AdvisorChangedEvent`, `BookingFinishedEvent` and the sealed `BookingEvent` base.
+- **Generated responses are data classes:** the codegen emits `data class` for `<X>Response`; the domain models stay plain classes. `spec-baseline/` and `checkSpecVersions` guard the shapes.
+- **Tests:** routes, auth and SSE suites stay on `testApplication` and embedded servers (per-suite token providers and fake JWKS servers); everything else runs on Stove with Postgres 17 and WireMock. 85 JUnit tests became 101 TestBalloon tests (67 integration, 13 unit, 21 boundary rules); no case dropped.
+- **`ConfirmRequest` in `domain/models`:** the confirm input moved out of `inbound/http/models` so domain imports nothing inbound; the boundary test has no exception for it.
+- **Wire changes:** as in "Behaviour that changes on the wire": 404 and 422 became 409, `bad_*` became 400 `invalid_request`, `not_assigned` and `manager_only` became `forbidden_<permission>`, a wrong-kind token is 403, `error` became `code`, collections answer `{items,page,size,total}`, and `GET /openapi.json` exists. Paging errors are 409 `invalid_page_size` and `invalid_page_number`.
+- **Boundary rules:** 21 Konsist rules; the documented exceptions are `PgRanges`, `ApiServer` and `OpsRoutes`, and the ctx-first rule covers the four mutating services.

@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.AdvisorResponse",
+  "source": "booking.models.Advisor",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "id",
+      "type": "booking.models.AdvisorId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "name",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "active",
+      "type": "kotlin.Boolean",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "skills",
+      "type": "kotlin.collections.List<booking.models.SkillId>",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}

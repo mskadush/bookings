@@ -28,7 +28,7 @@ Issuer and JWKS hosts differ on purpose: browsers reach the IdP as `idp.localhos
 the API fetches keys over the compose network (`compose.yaml:133`, `.env`). JWKS are fetched by the `auth0` `JwkProvider`
 defaults; the code sets no cache or rate-limit options.
 
-## Staff assignment (`StaffAccess.kt`)
+## Staff assignment (`StaffAccessService.kt:36`, `StaffAccessRepository.kt`)
 
 The `roles` claim is a coarse gate. The branch decision comes from `staff_assignment`:
 

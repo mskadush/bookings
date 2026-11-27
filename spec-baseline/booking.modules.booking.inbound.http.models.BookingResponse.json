@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.BookingResponse",
+  "source": "booking.models.Booking",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "id",
+      "type": "booking.models.BookingId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "branchId",
+      "type": "booking.models.BranchId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "advisorId",
+      "type": "booking.models.AdvisorId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "typeId",
+      "type": "booking.models.AppointmentTypeId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "start",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "end",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "localDate",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "status",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "version",
+      "type": "kotlin.Int",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}

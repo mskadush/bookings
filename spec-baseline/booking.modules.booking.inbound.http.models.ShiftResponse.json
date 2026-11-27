@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.ShiftResponse",
+  "source": "booking.models.Shift",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "id",
+      "type": "booking.models.ShiftId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "kind",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "from",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "to",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}

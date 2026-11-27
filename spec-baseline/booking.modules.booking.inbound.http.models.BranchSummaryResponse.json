@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.BranchSummaryResponse",
+  "source": "booking.models.BranchSummary",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "id",
+      "type": "booking.models.BranchId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "name",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}
