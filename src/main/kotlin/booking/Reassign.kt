@@ -37,17 +37,25 @@ fun BranchTx.reconcile(
         .filter { it.slot.end > now }
     return rows.count { row ->
         val day = days.getOrPut(row.skillId to "${row.day}") { loadDay(branchId, row.skillId, branch, row.day) }
-        val stillValid = row.view.advisorId in day.ignoringBookings().freeAdvisors(row.slot)
+        val stillValid = day.isOpenFor(row.slot) && row.view.advisorId in day.ignoringBookings().freeAdvisors(row.slot)
         if (!stillValid) displace(row, day, now)
         !stillValid
     }
 }
 
+// The branch's opening hours cover the slot (freeAdvisors checks shifts and closures, not hours).
+private fun DayData.isOpenFor(slot: Span) = openSpan()?.contains(slot) == true
+
 private fun BranchTx.displace(row: Row, day: DayData, now: Instant) {
     val open = day.ignoringBookings()
     val who = Actor.SYSTEM.label
-    val sameTime = moveTo(row, Target(row.slot, row.day), open.freeAdvisors(row.slot), "ADVISOR_CHANGED", who)
-    val closed = day.closures.any { it.overlaps(row.slot) }
+    val isOpen = day.isOpenFor(row.slot)
+    val sameTime = if (isOpen) {
+        moveTo(row, Target(row.slot, row.day), open.freeAdvisors(row.slot), "ADVISOR_CHANGED", who)
+    } else {
+        null
+    }
+    val closed = !isOpen || day.closures.any { it.overlaps(row.slot) }
     if (sameTime == null && !(closed && moveToNearest(row, day, now))) setStatus(row, "CANCELLED", true, who)
 }
 
