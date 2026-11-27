@@ -14,6 +14,6 @@ groups:
       # Outbox age, 409 rate per branch and SSE stream count need app metrics: Tier 2 (no metrics library in Tier 1).
       # Tier 2: Caffeine free-times cache. Counter from FreeTimesCache.observe via the OTel API (name to confirm against the first run).
       - alert: CacheHitRateLow
-        expr: sum(rate(booking_cache_requests_total{result="hit"}[5m])) / sum(rate(booking_cache_requests_total[5m])) < 0.8
+        expr: sum(rate(booking_cache_requests_total{result="hit"}[5m])) / sum(rate(booking_cache_requests_total[5m])) < 0.6
         for: 5m
-        annotations: { summary: "Free-times cache hit rate below 80%" }
+        annotations: { summary: "Free-times cache hit rate below 60%" }
