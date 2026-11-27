@@ -42,5 +42,5 @@ private suspend fun RoutingContext.respondDocument(document: String) =
 private fun openApiText(app: Application): String = OpenApiDocSource.Routing(
     contentType = ContentType.Application.Json,
     schemaInference = WireJson.schemaInference,
-    routes = { a -> a.edgeKit.registry.entries().asSequence().map { it.node } },
+    routes = { edgeKit.registry.entries().asSequence().map { it.node } },
 ).read(app, OpenApiDoc(openapi = "3.1.0", info = OpenApiInfo(title = "Booking API", version = "1.0.0"))).content
