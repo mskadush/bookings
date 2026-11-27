@@ -49,6 +49,9 @@ Anonymous access as Admin (`compose.yaml:285`). Provisioned datasources only; th
 No Alertmanager is configured; alerts are visible in the Prometheus UI only. Outbox age, 409 rate and SSE stream count are
 not instrumented (comment in `alerts.yml`).
 
+Outbox retries back off by `min(2^attempts, 600)` seconds, computed from the worker's own clock; a stuck mail shows as
+rising `attempts` and a later `next_attempt_at` on its `outbox` row, not as a metric.
+
 ## Load scripts (`scripts/`)
 
 Need `bash`, `curl`, `oha`, `psql` and a running stack; `all.sh` runs the five scenarios in order with `reset.sh` between.
@@ -56,7 +59,7 @@ Tokens come from `tokens.sh`; helpers in `lib.sh`.
 
 | Script | Load (oha) | Pass criteria | Watch while it runs |
 |---|---|---|---|
-| `smoke.sh` | One confirm | Containers healthy, one 201, one WireMock mail, a `booking-api` trace in Tempo | Tempo search, Loki logs |
+| `smoke.sh` | One confirm | Containers healthy, one 201, one WireMock mail, a `booking-api` trace in Tempo, a Patroni leader and sync standby (REST `/cluster`), a log line in Loki | Tempo search, Loki logs |
 | `steady.sh` | Reads: `oha -z DUR -q 50 -c 20` on `/branches/1/free`; confirms 5/s over 50 branches (`DUR` default 30 s) | Read p99 < 200 ms, no read errors, every confirm 201 | `PoolWaitHigh`, Hikari wait metric, Traefik latency, API CPU |
 | `storm.sh` | 500 parallel `oha -n 1`, distinct tokens, one advisor, one slot (`N`) | One 201, 499 x 409, one booking, one outbox row, one mail | Pool wait, 409 count in Traefik, lock waits on the branch row, Tempo traces of the losing requests |
 | `retry.sh` | Same confirm 5x in parallel, one customer | Five 201, one booking, one outbox row | Traces: one insert, four replays |

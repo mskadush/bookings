@@ -57,6 +57,9 @@ sequenceDiagram
 
 - `POST closures` runs under branch `FOR UPDATE`, inserts the closure, then `reconcile` for CONFIRMED future bookings
   overlapping it; all in one transaction. Shift, leave, skill revoke and advisor deactivate reconcile that advisor's bookings.
+- Rule writes reconcile in the same transaction too: opening-hours changes, closure delete and skill grant/revoke
+  (the plain writes that used to skip it). A booking outside the new hours or no longer covered is moved to the nearest
+  free start that day (`RESCHEDULED`) or cancelled.
 - A booking still valid (its advisor free of closure, leave, off-shift) is skipped, so a rerun writes nothing.
   Otherwise: same time with another advisor (`ADVISOR_CHANGED`); else, if a closure covers it, the nearest of 3 free
   starts that day (`RESCHEDULED`); else `CANCELLED`. Each change writes outbox (mail), audit and NOTIFY as `system`.
@@ -66,7 +69,7 @@ sequenceDiagram
 
 - Each cycle claims up to 50 unsent rows due now with `FOR UPDATE OF o SKIP LOCKED`, ordered by id, inside one
   transaction held until every send finished; two workers never take the same row.
-- A 2xx marks `sent_at`. A non-2xx or IO error sets `attempts+1` and `next_attempt_at = now() + min(2^attempts, 600) s`.
+- A 2xx marks `sent_at`. A non-2xx or IO error sets `attempts+1` and `next_attempt_at = <app time> + min(2^attempts, 600) s`, computed in the worker from its own clock (`Instant.now()`), not the database.
 - Delivery is at least once: a crash after the HTTP call and before commit re-sends, and SendGrid has no idempotency key.
   The loop sleeps 1 s only when idle, survives `SQLException` by retrying, and prunes rows sent over 30 days ago hourly.
 

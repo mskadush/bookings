@@ -41,6 +41,19 @@ flowchart LR
 | Mail | `wiremock` | Answers `POST /v3/mail/send` with 202 (`infra/wiremock/mappings/sendgrid.json`) |
 | Observability | `prometheus`, `loki`, `tempo`, `grafana` | [observability.md](observability.md) |
 
+## Database layer
+
+Queries and writes use the Exposed DSL (`exposed-core`, `exposed-jdbc` 1.6.1, no DAO) over the Hikari pool; tables are
+objects in `Tables.kt`. Raw SQL stays only where the DSL has no form:
+
+| Raw SQL | Where | Why |
+|---|---|---|
+| Migrations | `Migrate.kt`, `db/migration/*.sql` | Schema, seed, advisory lock and `schema_migration` bookkeeping run as plain statements |
+| `EXCLUDE USING gist` constraint | `V20261126100000__core.sql` | The DSL cannot declare it; the code only reacts to SQLSTATE 23P01 |
+| LISTEN connection | `BranchEvents.kt` | A dedicated JDBC connection outside the pool; `LISTEN`, `pg_is_in_recovery` and `getNotifications` are driver calls |
+| `pg_notify` | `BranchLock.kt` | NOTIFY has no DSL form; called with channel and payload as parameters |
+| Column-type plumbing | `Tables.kt` | Custom `ColumnType`s for `timestamptz` as `Instant`, `tstzrange` as `Span`, date and time as `java.time` |
+
 ## Data placement
 
 All state is in Postgres (database `booking`, schema `src/main/resources/db/migration/`). The API and the worker are
