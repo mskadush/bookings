@@ -42,9 +42,13 @@ storm "$WORK/tok2"; b409=$(count 409); b429=$(count 429)
 [ "$a409" -gt 0 ] || fail "phase A saw no 409 ($a201 x 201)"
 [ "$b409" -eq 0 ] || fail "409 did not fall: $a409 before, $b409 with the room on"
 [ "$b429" -gt 0 ] || fail "no request was sent to the waiting room"
-# Free two times, queue ten customers, let the controller admit. HELD + CONFIRMED must never exceed the times.
+# Free two bookings, queue ten customers, let the controller admit. Phase A booked only 10:00, so the 10:30 times
+# were never taken: the room admits min(queued, free times). HELD + CONFIRMED must never exceed the times.
 sql "update booking set status='CANCELLED' where id in (select id from booking where branch_id=$BR and status='CONFIRMED' order by id limit 2)"
-head -n 10 "$WORK/tok2" > "$WORK/q"
+QUEUED=10
+still=$(sql "select count(*) from booking where branch_id=$BR and status='CONFIRMED'")
+FREE=$((SLOTS - still)); WANT=$((QUEUED < FREE ? QUEUED : FREE))
+head -n "$QUEUED" "$WORK/tok2" > "$WORK/q"
 while read -r t; do api POST "/branches/$BR/waiting-room" "$t" "{\"typeId\":$T,\"day\":\"$DAY\"}" >/dev/null; done < "$WORK/q"
 peak=0
 for _ in $(seq 15); do
@@ -52,7 +56,7 @@ for _ in $(seq 15); do
 done
 [ "$peak" -le "$SLOTS" ] || fail "HELD + CONFIRMED reached $peak with $SLOTS times"
 held=$(sql "select count(*) from booking where branch_id=$BR and status='HELD'")
-[ "$held" -eq 2 ] || fail "expected 2 holds for 2 freed times, got $held"
+[ "$held" -eq "$WANT" ] || fail "expected $WANT holds (min of $QUEUED queued, $FREE free times), got $held"
 # Holds that nobody confirms lapse and the sweeper cancels them.
 sql "update booking set hold_expires_at = now() - interval '1 second' where branch_id=$BR and status='HELD'"
 for _ in $(seq 15); do
@@ -60,4 +64,4 @@ for _ in $(seq 15); do
 done
 [ "$(sql "select count(*) from booking where branch_id=$BR and status='HELD' and hold_expires_at < now()")" -eq 0 ] || fail "expired holds not swept"
 sql "update branch set waiting_room_mode = 'OFF' where id = $BR"
-pass "hot: room engaged, 409 $a409 -> $b409 ($b429 x 429), peak $peak of $SLOTS times, holds admitted up to the free times, expired holds swept"
+pass "hot: room engaged, 409 $a409 -> $b409 ($b429 x 429), peak $peak of $SLOTS times, $held holds admitted = min(queued, $FREE free times), expired holds swept"

@@ -18,6 +18,6 @@ Differences from [Tier 1](../tier-1/observability.md).
 | `edge.sh` | tokens routed by tenant, unknown tenant 403, a region refuses a foreign tenant |
 | `residency.sh` | customers of two regions book the same time independently, mail leaves from each regional account, edge log and directory hold no address |
 | `hot.sh` | thousands of confirm attempts for 2 advisors: room engages, 409 falls to 0 (429 instead), HELD plus CONFIRMED never exceeds the free times, expired holds swept |
-| `redis-failover.sh` | Redis primary stopped: replica promoted, picker 200 throughout, publishing follows, old primary rejoins as replica |
+| `redis-failover.sh` | Redis primary frozen (`docker pause`): replica promoted, picker 200 throughout, publishing follows, old primary rejoins as replica |
 
 `scripts/all.sh` runs the Tier 1 scenarios first, then these. Scripts take `REGION` (default uk) and `BANK`.

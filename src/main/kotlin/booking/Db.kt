@@ -33,6 +33,12 @@ enum class Violation(val sqlState: String) {
 /** The [Violation] behind this failure, or null for any other SQL error. */
 val ExposedSQLException.violation: Violation? get() = Violation.entries.firstOrNull { it.sqlState == sqlState }
 
+private const val CONNECTION_TIMEOUT_MILLIS = 5_000L
+private const val VALIDATION_TIMEOUT_MILLIS = 2_000L
+private const val KEEPALIVE_MILLIS = 15_000L
+private const val CONNECT_SECONDS = "3"
+private const val RECHECK_SECONDS = "2"
+
 /** Told, after a branch transaction commits, which branch changed, the event payloads it wrote and the days it changed
  * (null: the whole branch). */
 typealias AfterCommit = (branchId: Long, payloads: List<String>, days: Set<LocalDate>?) -> Unit
@@ -76,6 +82,13 @@ fun connect(cfg: DbConfig, afterCommit: AfterCommit = { _, _, _ -> }): Db = Db(
             if (cfg.user.isNotBlank()) username = cfg.user
             if (cfg.password.isNotBlank()) password = cfg.password
             maximumPoolSize = cfg.poolSize
+            // A failover must not stall the pool: a dead host's connect gives up fast (the driver default is 10 s
+            // per host), a host that failed is retried soon, and idle connections are probed so dead ones go.
+            connectionTimeout = CONNECTION_TIMEOUT_MILLIS
+            validationTimeout = VALIDATION_TIMEOUT_MILLIS
+            keepaliveTime = KEEPALIVE_MILLIS
+            addDataSourceProperty("connectTimeout", CONNECT_SECONDS)
+            addDataSourceProperty("hostRecheckSeconds", RECHECK_SECONDS)
             metricsTrackerFactory = PoolWaitMetrics(GlobalOpenTelemetry.getMeter("booking"))
         },
     ),

@@ -36,4 +36,11 @@ missing=$(sql "select count(*) from (values $vals) v(sub,ts) where not exists
   (select 1 from booking b join customer c on c.id=b.customer_id
    where c.external_subject=v.sub and lower(b.period)=v.ts::timestamptz and b.status<>'CANCELLED')")
 [ "$missing" -eq 0 ] || fail "$missing confirmed bookings missing after failover"
-pass "failover: all $ok confirmed bookings present"
+# The outbox must recover on its own: a confirm after the failover sends its mail.
+mails() { curl -sf "$WM/__admin/requests" | grep -o '"url" *: *"[^"]*"' | wc -l; }
+before=$(mails)
+tok=$("$HERE/tokens.sh" customer 1 "fo-mail-$RUN")
+[ "$(confirm_once "$tok" "$(confirm_body 1 "$T" "$(slot_start "$(next_weekday 7)" 12:00)")")" = 201 ] || fail "confirm after failover"
+for _ in $(seq 60); do [ "$(mails)" -gt "$before" ] && break; sleep 1; done
+[ "$(mails)" -gt "$before" ] || fail "no mail within 60 s of a confirm after the failover: the outbox did not recover"
+pass "failover: all $ok confirmed bookings present, and a confirm after it still sends its mail"

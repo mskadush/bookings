@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Redis failover: stop the Redis primary. Sentinel promotes the replica within seconds, the picker keeps answering
+# Redis failover: freeze the Redis primary (docker pause: it stops answering, its name still resolves, as with a hung
+# node; a stopped container loses its DNS name and sentinels then sit in TILT instead of failing over).
+# Sentinel promotes the replica within seconds, the picker keeps answering
 # 200 the whole time (Redis down is a cache miss), and after the switch the API publishes on the new primary.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -12,7 +14,7 @@ bad=0
       "$BASE/branches/1/free?type=$T&day=$DAY"); [ "$s" = 200 ] || echo "$s" >> "$WORK/bad"; sleep 0.2; done ) &
 probe=$!
 trap 'kill $probe 2>/dev/null || true' EXIT
-rc stop redis-1
+rc pause redis-1
 for _ in $(seq 40); do [ "$(master)" = redis-2 ] && break; sleep 1; done
 [ "$(master)" = redis-2 ] || fail "sentinel did not promote redis-2"
 sleep 3; kill "$probe" 2>/dev/null || true
@@ -23,7 +25,7 @@ sub=$!; sleep 2
 [ "$(confirm_once "$tok2" "$(confirm_body 1 "$T" "$(slot_start "$DAY" 10:00)")")" = 201 ] || fail "confirm after failover"
 wait "$sub" || true
 grep -q CONFIRMED "$WORK/sub" || fail "no CONFIRMED event on the new primary"
-rc start redis-1 >/dev/null
+rc unpause redis-1 >/dev/null
 for _ in $(seq 30); do rc exec -T redis-1 redis-cli role | head -1 | grep -q slave && break; sleep 1; done
 rc exec -T redis-1 redis-cli role | head -1 | grep -q slave || fail "redis-1 did not rejoin as a replica"
 pass "redis-failover: redis-2 promoted, picker 200 throughout, publish follows the new primary, redis-1 rejoined as replica"

@@ -58,7 +58,7 @@ sequenceDiagram
   participant K as API (every instance)
   participant S as Staff app
   A->>D: COMMIT (booking, outbox, audit)
-  A->>R: DEL free:{branch}
+  A->>R: HDEL the changed days (DEL for a schedule write)
   A->>R: PUBLISH branch:{branch} payload
   R-->>K: pmessage branch:*
   K-->>S: data: payload
@@ -72,8 +72,10 @@ LISTENs: eviction (Caffeine and Redis) runs on the Redis message.
 
 ## Failover
 
-Redis: stopping the primary makes the sentinels promote the replica; the Jedis sentinel pool follows. While it happens
+Redis: a primary that stops answering makes the sentinels promote the replica (`scripts/redis-failover.sh` freezes it with
+`docker pause`; `docker stop` would remove its DNS name, so the sentinels could not resolve it and would sit in TILT
+without failing over. Sentinels use `resolve-hostnames` and `announce-hostnames`, so names, not static IPs, are enough); the Jedis sentinel pool follows. While it happens
 every Redis call fails fast and is treated as a miss (picker, counters) or skipped (publish). The waiting room's `on` key
-is lost with an unreplicated write at worst; the controller rewrites it within a second. Postgres failover is as in Tier 1,
+is lost with an unreplicated write at worst; the controller rewrites it within a second. Postgres failover is as in Tier 1 (the pool gives up on a dead host after 3 s and retries a failed host after 2 s, so a worker is back within seconds of the new leader),
 per region, with two standbys: losing one standby keeps writes synchronous (Patroni makes the other standby the sync
 one; the async one going changes nothing). Losing the primary promotes the sync standby.
