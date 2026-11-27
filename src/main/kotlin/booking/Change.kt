@@ -1,7 +1,7 @@
 package booking
 
 import io.ktor.http.HttpStatusCode
-import org.jetbrains.exposed.v1.core.ExposedSQLException
+import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
