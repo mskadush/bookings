@@ -1,6 +1,5 @@
 package booking
 
-import booking.modules.booking.domain.confirm
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.platform.infrastructure.auth.AuthSetup
 import booking.platform.infrastructure.ktor.module
@@ -109,8 +108,10 @@ class RoutesTest {
     @Test
     fun `tokens decide who may call what`() = app {
         assertEquals(HttpStatusCode.Unauthorized, client.get("/types").status)
-        assertEquals(HttpStatusCode.Unauthorized, client.get("/types") { header(HttpHeaders.Authorization, "Bearer $staff") }.status)
-        assertEquals(HttpStatusCode.OK, client.get("/types") { header(HttpHeaders.Authorization, "Bearer $customer") }.status)
+        val typesAsStaff = client.get("/types") { header(HttpHeaders.Authorization, "Bearer $staff") }
+        assertEquals(HttpStatusCode.Unauthorized, typesAsStaff.status)
+        val typesAsCustomer = client.get("/types") { header(HttpHeaders.Authorization, "Bearer $customer") }
+        assertEquals(HttpStatusCode.OK, typesAsCustomer.status)
         val hours = """{"open":"08:00","close":"18:00"}"""
         val asCustomer = client.put("/staff/branches/${f.branchId}/opening-hours/1") {
             header(HttpHeaders.Authorization, "Bearer $customer")
@@ -124,12 +125,15 @@ class RoutesTest {
             setBody(hours)
         }
         assertEquals(HttpStatusCode.NoContent, asStaff.status)
-        assertEquals(1, db.count("SELECT count(*) FROM opening_hours WHERE branch_id = ? AND open_time = '08:00'", f.branchId))
+        val sql = "SELECT count(*) FROM opening_hours WHERE branch_id = ? AND open_time = '08:00'"
+        assertEquals(1, db.count(sql, f.branchId))
     }
 
     @Test
     fun `branches are listed by skill, ten at a time`() = app {
-        val seeded = db.read { c -> c.query("SELECT id FROM skill WHERE name = 'Mortgage'") { it.getObject(1, UUID::class.java) }.single() }
+        val seeded = db.read { c ->
+            c.query("SELECT id FROM skill WHERE name = 'Mortgage'") { it.getObject(1, UUID::class.java) }.single()
+        }
         val page = client.get("/branches?skill=$seeded") { header(HttpHeaders.Authorization, "Bearer $customer") }
         assertEquals(10, Json.parseToJsonElement(page.bodyAsText()).jsonArray.size)
     }
@@ -152,7 +156,10 @@ class RoutesTest {
             g.branchId,
         )
         val view = db.confirm(CLOCK, caller(), ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10).toString()))
-        val res = putJson("/staff/branches/${g.branchId}/opening-hours/${TUESDAY.dayOfWeek.value}", """{"open":"13:00","close":"17:00"}""")
+        val res = putJson(
+            "/staff/branches/${g.branchId}/opening-hours/${TUESDAY.dayOfWeek.value}",
+            """{"open":"13:00","close":"17:00"}""",
+        )
         assertEquals(HttpStatusCode.NoContent, res.status)
         val moved = db.count(
             "SELECT count(*) FROM outbox WHERE booking_id = ? AND event IN ('RESCHEDULED', 'CANCELLED')", view.id,
@@ -173,14 +180,16 @@ class RoutesTest {
             setBody("{not json")
         }
         assertEquals(HttpStatusCode.BadRequest, res.status)
-        assertEquals("invalid_request", Json.parseToJsonElement(res.bodyAsText()).jsonObject["code"]!!.jsonPrimitive.content)
+        val code = Json.parseToJsonElement(res.bodyAsText()).jsonObject["code"]!!.jsonPrimitive.content
+        assertEquals("invalid_request", code)
     }
 
     @Test
     fun `an unknown skill id is 409, not a server error`() = app {
         val res = putJson("/staff/branches/${f.branchId}/advisors/${f.advisorId}/skills/${UUID.randomUUID()}", "{}")
         assertEquals(HttpStatusCode.Conflict, res.status)
-        assertEquals("unknown_reference", Json.parseToJsonElement(res.bodyAsText()).jsonObject["code"]!!.jsonPrimitive.content)
+        val code = Json.parseToJsonElement(res.bodyAsText()).jsonObject["code"]!!.jsonPrimitive.content
+        assertEquals("unknown_reference", code)
     }
 
     @Test
@@ -204,15 +213,19 @@ class RoutesTest {
         assertEquals(closure.value, first["id"]!!.jsonPrimitive.content.let(UUID::fromString))
         assertEquals(g.at(TUESDAY, 12).toString(), first["from"]!!.jsonPrimitive.content)
 
-        val advisors = Json.parseToJsonElement(get("$base/advisors", "read-boss").bodyAsText()).jsonArray.single().jsonObject
+        val advisors = Json.parseToJsonElement(get("$base/advisors", "read-boss").bodyAsText())
+            .jsonArray.single().jsonObject
         assertEquals(g.advisorId.value, advisors["id"]!!.jsonPrimitive.content.let(UUID::fromString))
-        assertEquals(listOf(g.skillId.value), advisors["skills"]!!.jsonArray.map { it.jsonPrimitive.content.let(UUID::fromString) })
+        val skills = advisors["skills"]!!.jsonArray.map { it.jsonPrimitive.content.let(UUID::fromString) }
+        assertEquals(listOf(g.skillId.value), skills)
 
         val shifts = get("$base/advisors/${g.advisorId}/shifts?$window", "read-boss")
         assertEquals(HttpStatusCode.OK, shifts.status)
-        assertEquals("SHIFT", Json.parseToJsonElement(shifts.bodyAsText()).jsonArray.single().jsonObject["kind"]!!.jsonPrimitive.content)
+        val kind = Json.parseToJsonElement(shifts.bodyAsText()).jsonArray.single().jsonObject["kind"]!!
+        assertEquals("SHIFT", kind.jsonPrimitive.content)
 
-        for (path in listOf("$base/closures?$window", "$base/advisors", "$base/advisors/${g.advisorId}/shifts?$window")) {
+        val paths = listOf("$base/closures?$window", "$base/advisors", "$base/advisors/${g.advisorId}/shifts?$window")
+        for (path in paths) {
             assertEquals(HttpStatusCode.Forbidden, get(path, "read-clerk").status, path)
         }
     }

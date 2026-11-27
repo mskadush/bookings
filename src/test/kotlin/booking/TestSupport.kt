@@ -9,8 +9,13 @@ import booking.models.CustomerId
 import booking.models.EntityId
 import booking.models.ShiftId
 import booking.models.SkillId
-import booking.modules.booking.domain.confirm
+import booking.models.Booking
+import booking.modules.booking.domain.BookingChangeService
+import booking.modules.booking.domain.BookingConfirmService
 import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.outbound.events.BookingEventPublisher
+import booking.modules.booking.outbound.persistence.BranchLock
+import kotlinx.coroutines.runBlocking
 import booking.platform.infrastructure.auth.CUSTOMER
 import booking.platform.infrastructure.auth.ORG_ID
 import booking.platform.infrastructure.auth.STAFF
@@ -97,7 +102,8 @@ fun Connection.update(sql: String, vararg args: Any): Int =
 /** One pooled connection in autocommit mode. */
 fun <T> Db.read(block: (Connection) -> T): T = ds.connection.use(block)
 
-fun Db.insert(sql: String, vararg args: Any): UUID = read { c -> c.query(sql, *args) { it.getObject(1, UUID::class.java) }.single() }
+fun Db.insert(sql: String, vararg args: Any): UUID =
+    read { c -> c.query(sql, *args) { it.getObject(1, UUID::class.java) }.single() }
 
 fun Db.count(sql: String, vararg args: Any): Int = read { c -> c.query(sql, *args) { it.getInt(1) }.single() }
 
@@ -203,7 +209,25 @@ fun staff(subject: String = "s") = RequestContext(
     caller = Principal(subject, STAFF),
 )
 
-fun Db.confirm(clock: Clock, who: TestCaller, req: ConfirmRequest) = confirm(clock, who.ctx, who.email, req)
+// The services the app wires, built over this pool; tests call them from plain threads.
+private class Services(db: Db, clock: Clock) {
+    val publisher = BookingEventPublisher()
+    val lock = BranchLock(db)
+    val confirm = BookingConfirmService(lock, clock, publisher)
+    val change = BookingChangeService(db, lock, clock, publisher)
+}
+
+fun Db.confirm(clock: Clock, who: TestCaller, req: ConfirmRequest): Booking =
+    runBlocking { Services(this@confirm, clock).confirm.confirm(who.ctx, who.email, req) }
+
+fun Db.cancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
+    runBlocking { Services(this@cancel, CLOCK).change.cancel(ctx, id, version) }
+
+fun Db.finish(ctx: RequestContext, clock: Clock, id: BookingId, version: Int, status: String): Booking =
+    runBlocking { Services(this@finish, clock).change.finish(ctx, id, version, status) }
+
+fun Db.reschedule(ctx: RequestContext, clock: Clock, id: BookingId, version: Int, start: Instant): Booking =
+    runBlocking { Services(this@reschedule, clock).change.reschedule(ctx, id, version, start) }
 
 /** Closes the connection pools of a test class when it ends, so the suite stays under max_connections. */
 class ClosePools : org.junit.jupiter.api.extension.AfterAllCallback {

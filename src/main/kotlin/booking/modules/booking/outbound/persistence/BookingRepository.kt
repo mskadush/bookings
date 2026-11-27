@@ -5,17 +5,16 @@ import booking.models.AppointmentTypeId
 import booking.models.Booking
 import booking.models.BookingId
 import booking.models.BranchId
+import booking.models.CustomerId
 import booking.models.SkillId
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.models.Target
-import booking.modules.booking.outbound.events.record
 import booking.modules.booking.outbound.persistence.models.AppointmentTypes
 import booking.modules.booking.outbound.persistence.models.BookingRow
 import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.models.Customers
 import booking.platform.infrastructure.ktor.conflict
 import booking.platform.infrastructure.ktor.notFound
-import booking.platform.infrastructure.persistence.Db
 import booking.platform.infrastructure.persistence.Violation
 import booking.platform.infrastructure.persistence.attempt
 import booking.platform.infrastructure.persistence.columns.overlaps
@@ -25,12 +24,15 @@ import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
+import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import java.time.Instant
+import java.time.LocalDate
 
 internal fun ResultRow.booking() = Booking(
     BookingId(this[Bookings.id]),
@@ -54,9 +56,22 @@ internal fun ResultRow.row() = BookingRow(
 )
 
 /** The branch of a booking. It never changes, so it is read before the branch lock is taken. */
-fun Db.branchOf(bookingId: BookingId): BranchId = tx {
-    Bookings.select(Bookings.branchId).where { Bookings.id eq bookingId.value }.firstOrNull()?.get(Bookings.branchId)
-}?.let { BranchId(it) } ?: throw notFound("booking")
+fun ReadTx.branchOf(bookingId: BookingId): BranchId =
+    Bookings.select(Bookings.branchId).where { Bookings.id eq bookingId.value }.firstOrNull()
+        ?.let { BranchId(it[Bookings.branchId]) } ?: throw notFound("booking")
+
+/** The booking of this branch, locked for the rest of the transaction, or null when there is none. */
+internal fun BranchTx.lockedRow(id: BookingId): BookingRow? = BOOKING_ROWS.selectAll()
+    .where { (Bookings.id eq id.value) and (Bookings.branchId eq branchId.value) }
+    .forUpdate(LOCK_BOOKING)
+    .firstOrNull()?.row()
+
+/** The customer's booking on a local day that is not cancelled, if any. */
+internal fun BranchTx.bookingOn(customerId: CustomerId, day: LocalDate): Booking? = Bookings.selectAll()
+    .where {
+        (Bookings.customerId eq customerId.value) and (Bookings.localDate eq day) and (Bookings.status neq "CANCELLED")
+    }
+    .firstOrNull()?.booking()
 
 /**
  * The CONFIRMED bookings of this branch that end after [after] and overlap [within], locked in id order.
@@ -76,15 +91,14 @@ internal fun BranchTx.confirmedRows(advisorId: AdvisorId?, within: Span, after: 
         .filter { it.slot.end > after }
 }
 
-/** Moves a CONFIRMED row to a new status. [mail] adds an outbox row; without it the change is audit only. */
-internal fun BranchTx.setStatus(row: BookingRow, status: String, mail: Boolean, who: String): Booking {
+/** Moves a CONFIRMED row to a new status and returns it. The caller publishes the event. */
+internal fun BranchTx.setStatus(row: BookingRow, status: String): Booking {
     val next = row.view.version + 1
     val rows = Bookings.update({ row.versionIs() }) {
         it[Bookings.status] = status
         it[version] = next
     }
     if (rows == 0) throw conflict("stale_version")
-    record(row.view.id, status, next, who, mail)
     return Booking(
         row.view.id, branchId, row.view.advisorId, row.view.typeId, row.view.start, row.view.end,
         row.view.localDate, status, next,
@@ -92,7 +106,39 @@ internal fun BranchTx.setStatus(row: BookingRow, status: String, mail: Boolean, 
 }
 
 // A savepoint lets the next advisor be tried after a clash aborts the statement.
-private fun tryUpdate(row: BookingRow, advisorId: AdvisorId, to: Target): Booking? = try {
+private fun written(write: () -> Booking): SlotResult = try {
+    SlotResult.Booked(write())
+} catch (e: ExposedSQLException) {
+    when (e.violation) {
+        Violation.OVERLAP -> SlotResult.Taken
+        Violation.UNIQUE -> SlotResult.DayTaken(e)
+        else -> throw e
+    }
+}
+
+/** Inserts a CONFIRMED booking for [advisorId], or says why the advisor or the customer's day is taken. */
+internal fun BranchTx.insertBooking(
+    customerId: CustomerId,
+    advisorId: AdvisorId,
+    typeId: AppointmentTypeId,
+    slot: Span,
+    day: LocalDate,
+): SlotResult = written {
+    val id = attempt {
+        Bookings.insertReturning(listOf(Bookings.id)) {
+            it[Bookings.customerId] = customerId.value
+            it[Bookings.advisorId] = advisorId.value
+            it[Bookings.branchId] = this@insertBooking.branchId.value
+            it[Bookings.typeId] = typeId.value
+            it[period] = slot
+            it[localDate] = day
+        }.single()[Bookings.id]
+    }
+    Booking(BookingId(id), branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "$day", "CONFIRMED", 1)
+}
+
+/** Gives the booking to [advisorId] at [to], or says why that advisor or the customer's day is taken. */
+internal fun BranchTx.moveBooking(row: BookingRow, advisorId: AdvisorId, to: Target): SlotResult = written {
     val rows = attempt {
         Bookings.update({ row.versionIs() }) {
             it[Bookings.advisorId] = advisorId.value
@@ -103,15 +149,4 @@ private fun tryUpdate(row: BookingRow, advisorId: AdvisorId, to: Target): Bookin
     }
     check(rows == 1) { "booking changed under its row lock" }
     row.moved(advisorId, to)
-} catch (e: ExposedSQLException) {
-    when (e.violation) {
-        Violation.OVERLAP -> null
-        Violation.UNIQUE -> throw conflict("one_booking_per_day", cause = e)
-        else -> throw e
-    }
 }
-
-/** Gives the booking the first of [advisors] whose slot the exclusion constraint accepts. */
-internal fun BranchTx.moveTo(row: BookingRow, to: Target, advisors: List<AdvisorId>, event: String, who: String) =
-    advisors.firstNotNullOfOrNull { tryUpdate(row, it, to) }
-        ?.also { record(row.view.id, event, it.version, who) }

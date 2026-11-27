@@ -116,7 +116,8 @@ class FreeTimesTest {
         val hours = Hours(LocalTime.MIDNIGHT, LocalTime.of(4, 0))
         val open = day(date = date, hours = hours).openSpan()!!
         val d = day(advisor(shift = open), date = date, hours = hours, rules = Rules(60, Duration.ZERO))
-        val expected = listOf("00:00", "00:30", "01:00", "01:30", "02:00", "02:30").map { Instant.parse("2030-03-31T${it}:00Z") }
+        val expected = listOf("00:00", "00:30", "01:00", "01:30", "02:00", "02:30")
+            .map { Instant.parse("2030-03-31T${it}:00Z") }
         assertEquals(expected, d.freeStarts(HALF_HOUR, Instant.parse("2030-03-01T00:00:00Z")))
     }
 

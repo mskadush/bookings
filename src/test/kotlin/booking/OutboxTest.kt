@@ -60,7 +60,8 @@ class OutboxTest {
     }
 
     private fun rows(count: Int, event: String = "CONFIRMED") = db.exec(
-        "INSERT INTO outbox (booking_id, event, version, payload) SELECT ?, ?, v, '{}'::jsonb FROM generate_series(1, ?) v",
+        "INSERT INTO outbox (booking_id, event, version, payload) " +
+            "SELECT ?, ?, v, '{}'::jsonb FROM generate_series(1, ?) v",
         bookingId, event, count,
     )
 

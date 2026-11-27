@@ -1,6 +1,8 @@
 package booking.platform.infrastructure.ktor
 
 import booking.modules.booking.domain.AdvisorService
+import booking.modules.booking.domain.BookingChangeService
+import booking.modules.booking.domain.BookingConfirmService
 import booking.modules.booking.domain.ReassignService
 import booking.modules.booking.domain.ScheduleService
 import booking.modules.booking.inbound.http.confirmRoute
@@ -9,6 +11,7 @@ import booking.modules.booking.inbound.http.pickerRoutes
 import booking.modules.booking.inbound.http.scheduleRoutes
 import booking.modules.booking.inbound.http.staffBookingRoutes
 import booking.modules.booking.inbound.http.staffMeRoute
+import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.events.BranchNotificationSource
 import booking.modules.booking.outbound.persistence.BranchLock
 import booking.platform.infrastructure.auth.AuthSetup
@@ -50,20 +53,23 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
     val events = BranchNotificationSource(db.cfg)
     monitor.subscribe(ApplicationStopped) { events.close() }
     val lock = BranchLock(db)
-    val reassign = ReassignService(clock)
+    val publisher = BookingEventPublisher()
+    val reassign = ReassignService(clock, publisher)
+    val confirm = BookingConfirmService(lock, clock, publisher)
+    val changes = BookingChangeService(db, lock, clock, publisher)
     val schedule = ScheduleService(db, lock, reassign)
     val advisors = AdvisorService(db, lock, reassign)
     routing {
         get("/healthz") { call.respondText("ok") }
         authenticate("customer") {
             pickerRoutes(db, clock)
-            confirmRoute(db, clock)
-            customerChangeRoutes(db, clock)
+            confirmRoute(confirm)
+            customerChangeRoutes(changes)
         }
         authenticate("staff") {
             staffMeRoute(db, clock)
             scheduleRoutes(db, clock, schedule, advisors)
-            staffBookingRoutes(db, clock, events)
+            staffBookingRoutes(db, clock, events, changes)
         }
     }
 }

@@ -2,12 +2,10 @@ package booking.modules.booking.inbound.http
 
 import booking.models.BookingId
 import booking.models.BranchId
-import booking.modules.booking.domain.cancel
-import booking.modules.booking.domain.finish
+import booking.modules.booking.domain.BookingChangeService
 import booking.modules.booking.inbound.http.models.StatusBody
 import booking.modules.booking.inbound.http.models.VersionBody
 import booking.modules.booking.outbound.events.BranchNotificationSource
-import booking.modules.booking.outbound.persistence.blocking
 import booking.modules.booking.outbound.persistence.booking
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchOf
@@ -37,23 +35,28 @@ import java.time.LocalDate
 
 // The branch comes from the booking row, never from the request.
 private suspend fun ApplicationCall.staffContext(db: Db, clock: Clock, bookingId: BookingId): RequestContext {
-    staffFor(db, clock, blocking { db.branchOf(bookingId) })
+    staffFor(db, clock, db.reading { branchOf(bookingId) })
     return requestContext(STAFF)
 }
 
 /** Staff routes for bookings and the live calendar. */
-fun Route.staffBookingRoutes(db: Db, clock: Clock, events: BranchNotificationSource) {
+fun Route.staffBookingRoutes(
+    db: Db,
+    clock: Clock,
+    events: BranchNotificationSource,
+    changes: BookingChangeService,
+) {
     post("/staff/bookings/{id}/cancel") {
         val id = BookingId(call.uuid("id"))
         val ctx = call.staffContext(db, clock, id)
         val body = call.receive<VersionBody>()
-        call.respond(blocking { db.cancel(ctx, id, body.version) })
+        call.respond(changes.cancel(ctx, id, body.version))
     }
     post("/staff/bookings/{id}/status") {
         val id = BookingId(call.uuid("id"))
         val ctx = call.staffContext(db, clock, id)
         val body = call.receive<StatusBody>()
-        call.respond(blocking { db.finish(ctx, clock, id, body.version, body.status) })
+        call.respond(changes.finish(ctx, id, body.version, body.status))
     }
     get("/staff/branches/{id}/calendar") {
         val branchId = BranchId(call.uuid("id"))

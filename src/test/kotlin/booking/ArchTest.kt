@@ -17,8 +17,14 @@ class ArchTest {
     private val sources = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.toList()
 
     private val scheduleWrite = Regex(
-        "\\b(OpeningHours|Closures|AdvisorShifts|AdvisorSkills|Advisors)\\.(insert|insertIgnore|upsert|update|deleteWhere)\\b",
+        "\\b(OpeningHours|Closures|AdvisorShifts|AdvisorSkills|Advisors)\\." +
+            "(insert|insertIgnore|upsert|update|deleteWhere)\\b",
     )
+    private val services = setOf(
+        "ReassignService.kt", "ScheduleService.kt", "AdvisorService.kt", "BookingConfirmService.kt",
+        "BookingChangeService.kt",
+    )
+    private val outboxWrite = Regex("\\b(Outbox|Audit)\\.insert\\b")
     private val builds = Regex("(?<![A-Za-z])BranchTx\\(")
     private val branchLock = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.forUpdate")
 
@@ -32,7 +38,8 @@ class ArchTest {
             } else {
                 val chunks = file.readText().split(Regex("(?m)^(?=(private |internal )?fun )"))
                 for (chunk in chunks.filter { scheduleWrite.containsMatchIn(it) }) {
-                    assertTrue(chunk.startsWith("fun BranchTx."), "write outside a BranchTx function: ${chunk.lines().first()}")
+                    val first = chunk.lines().first()
+                    assertTrue(chunk.startsWith("fun BranchTx."), "write outside a BranchTx function: $first")
                 }
             }
         }
@@ -49,8 +56,15 @@ class ArchTest {
 
     @Test
     fun `reassign and schedule services import no Exposed`() {
-        for (file in sources.filter { it.name in setOf("ReassignService.kt", "ScheduleService.kt", "AdvisorService.kt") }) {
+        for (file in sources.filter { it.name in services }) {
             assertTrue("org.jetbrains.exposed" !in file.readText(), "${file.name} imports Exposed")
+        }
+    }
+
+    @Test
+    fun `the outbox and audit tables are written only by their repositories`() {
+        for (file in sources.filter { it.name != "OutboxRepository.kt" && it.name != "AuditRepository.kt" }) {
+            assertTrue(!outboxWrite.containsMatchIn(file.readText()), "${file.name} writes the outbox or audit")
         }
     }
 }

@@ -1,6 +1,5 @@
 package booking
 
-import booking.modules.booking.domain.confirm
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.modules.booking.outbound.events.BranchNotificationSource
 import booking.platform.infrastructure.ktor.module
@@ -58,7 +57,9 @@ class SseTest {
             val failure = runCatching {
                 db.ds.connection.use { c ->
                     c.autoCommit = false
-                    c.query("SELECT pg_notify(?, ?)", "branch_${f.branchId}", """{"bookingId":-7}""") { it.getString(1) }
+                    c.query("SELECT pg_notify(?, ?)", "branch_${f.branchId}", """{"bookingId":-7}""") {
+                        it.getString(1)
+                    }
                     error("boom")
                 }
             }
@@ -67,8 +68,12 @@ class SseTest {
 
             val open = db.ds.connection
             open.autoCommit = false
-            val early = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(QUIET) { flow.first { "-8" in it } } }
-            val late = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(WAIT) { flow.first { "-8" in it } } }
+            val early = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(QUIET) { flow.first { "-8" in it } }
+            }
+            val late = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(WAIT) { flow.first { "-8" in it } }
+            }
             open.query("SELECT pg_notify(?, ?)", "branch_${f.branchId}", """{"bookingId":-8}""") { it.getString(1) }
             assertNull(early.await(), "event delivered before commit")
             open.commit()
@@ -81,8 +86,12 @@ class SseTest {
     fun `two Ktor instances both deliver a confirm`() = runBlocking<Unit> {
         BranchNotificationSource(db.cfg).ready().use { one ->
             BranchNotificationSource(db.cfg).ready().use { two ->
-                val a = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeout(WAIT) { one.events(f.branchId).first { "CONFIRMED" in it } } }
-                val b = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { withTimeout(WAIT) { two.events(f.branchId).first { "CONFIRMED" in it } } }
+                val a = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
+                    withTimeout(WAIT) { one.events(f.branchId).first { "CONFIRMED" in it } }
+                }
+                val b = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
+                    withTimeout(WAIT) { two.events(f.branchId).first { "CONFIRMED" in it } }
+                }
                 val view = confirm(1, 10)
                 assertTrue("\"bookingId\":\"${view.id}\"" in a.await())
                 assertEquals(a.await(), b.await())
@@ -101,7 +110,8 @@ class SseTest {
             g.branchId,
         )
         val alg = Algorithm.HMAC256("sse-secret")
-        val token = JWT.create().withIssuer("staff").withSubject("sse-staff").withArrayClaim("roles", arrayOf("staff")).sign(alg)
+        val token = JWT.create().withIssuer("staff").withSubject("sse-staff")
+            .withArrayClaim("roles", arrayOf("staff")).sign(alg)
         val server = embeddedServer(Netty, port = 0) {
             module(
                 db, CLOCK,

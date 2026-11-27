@@ -1,15 +1,21 @@
 package booking.modules.booking.domain
 
 import booking.models.AdvisorId
+import booking.models.Booking
+import booking.modules.booking.domain.models.AdvisorChangedEvent
+import booking.modules.booking.domain.models.BookingCancelledEvent
+import booking.modules.booking.domain.models.BookingEvent
+import booking.modules.booking.domain.models.BookingRescheduledEvent
 import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.models.Target
+import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.confirmedRows
 import booking.modules.booking.outbound.persistence.loadDay
 import booking.modules.booking.outbound.persistence.models.BookingRow
-import booking.modules.booking.outbound.persistence.moveTo
+import booking.modules.booking.outbound.persistence.moveBooking
 import booking.modules.booking.outbound.persistence.setStatus
 import booking.platform.infrastructure.auth.SYSTEM_WHO
 import za.skadush.framework.context.RequestContext
@@ -22,7 +28,7 @@ private const val HORIZON_DAYS = 3650L
 private const val NEARBY_STARTS = 3
 
 /** Brings the future bookings of a branch back in line with its schedule. */
-class ReassignService(private val clock: Clock) {
+class ReassignService(private val clock: Clock, private val events: BookingEventPublisher) {
     /**
      * Brings every future CONFIRMED booking of the branch back in line with the schedule.
      *
@@ -53,28 +59,41 @@ class ReassignService(private val clock: Clock) {
             !stillValid
         }
     }
+
+    private fun BranchTx.displace(row: BookingRow, day: DayData, now: Instant) {
+        val open = day.ignoringBookings()
+        val isOpen = day.isOpenFor(row.slot)
+        val sameTime = if (isOpen) {
+            val advisors = open.freeAdvisors(row.slot)
+            moveTo(row, Target(row.slot, row.day), advisors) { AdvisorChangedEvent(it.id, it.version, SYSTEM_WHO) }
+        } else {
+            null
+        }
+        val closed = !isOpen || day.closures.any { it.overlaps(row.slot) }
+        if (sameTime == null && !(closed && moveToNearest(row, day, now))) {
+            val cancelled = setStatus(row, "CANCELLED")
+            events.publish(this, BookingCancelledEvent(cancelled.id, cancelled.version, SYSTEM_WHO))
+        }
+    }
+
+    private fun BranchTx.moveToNearest(row: BookingRow, day: DayData, now: Instant): Boolean {
+        val length = row.slot.length()
+        return day.freeStarts(length, now).nearest(row.slot.start, NEARBY_STARTS).any { start ->
+            val slot = Span(start, start.plus(length))
+            val advisors = day.ignoringBookings().freeAdvisors(slot)
+            moveTo(row, Target(slot, row.day), advisors) {
+                BookingRescheduledEvent(it.id, it.version, SYSTEM_WHO)
+            } != null
+        }
+    }
+
+    private fun BranchTx.moveTo(
+        row: BookingRow,
+        to: Target,
+        advisors: List<AdvisorId>,
+        event: (Booking) -> BookingEvent,
+    ): Booking? = firstBooked(advisors) { moveBooking(row, it, to) }?.also { events.publish(this, event(it)) }
 }
 
 // The branch's opening hours cover the slot (freeAdvisors checks shifts and closures, not hours).
 private fun DayData.isOpenFor(slot: Span) = openSpan()?.contains(slot) == true
-
-private fun BranchTx.displace(row: BookingRow, day: DayData, now: Instant) {
-    val open = day.ignoringBookings()
-    val isOpen = day.isOpenFor(row.slot)
-    val sameTime = if (isOpen) {
-        moveTo(row, Target(row.slot, row.day), open.freeAdvisors(row.slot), "ADVISOR_CHANGED", SYSTEM_WHO)
-    } else {
-        null
-    }
-    val closed = !isOpen || day.closures.any { it.overlaps(row.slot) }
-    if (sameTime == null && !(closed && moveToNearest(row, day, now))) setStatus(row, "CANCELLED", true, SYSTEM_WHO)
-}
-
-private fun BranchTx.moveToNearest(row: BookingRow, day: DayData, now: Instant): Boolean {
-    val length = row.slot.length()
-    return day.freeStarts(length, now).nearest(row.slot.start, NEARBY_STARTS).any { start ->
-        val slot = Span(start, start.plus(length))
-        val advisors = day.ignoringBookings().freeAdvisors(slot)
-        moveTo(row, Target(slot, row.day), advisors, "RESCHEDULED", SYSTEM_WHO) != null
-    }
-}

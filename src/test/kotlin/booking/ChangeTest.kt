@@ -1,16 +1,11 @@
 package booking
 
 import booking.models.BookingId
-import booking.modules.booking.domain.cancel
-import booking.modules.booking.domain.confirm
-import booking.modules.booking.domain.finish
-import booking.modules.booking.domain.reschedule
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import za.skadush.framework.models.ModulithException
 import io.ktor.http.HttpStatusCode
 import java.time.Clock
 import java.time.ZoneOffset
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -106,7 +101,9 @@ class ChangeTest {
         assertEquals("COMPLETED", db.finish(clerk, later, first.id, first.version, "COMPLETED").status)
         assertEquals("NO_SHOW", db.finish(clerk, later, second.id, second.version, "NO_SHOW").status)
         refused(HttpStatusCode.Conflict, "bad_status") { db.finish(clerk, later, second.id, 3, "CANCELLED") }
-        refused(HttpStatusCode.Conflict, "stale_version") { db.finish(clerk, later, first.id, first.version, "NO_SHOW") }
+        refused(HttpStatusCode.Conflict, "stale_version") {
+            db.finish(clerk, later, first.id, first.version, "NO_SHOW")
+        }
         refused(HttpStatusCode.Conflict, "slot_taken") { book(f, caller(2), 10) }
         assertEquals(0, db.count("SELECT count(*) FROM outbox WHERE booking_id = ? AND event <> 'CONFIRMED'", first.id))
         assertEquals(2, db.count("SELECT count(*) FROM audit WHERE booking_id = ?", first.id))

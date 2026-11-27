@@ -2,12 +2,11 @@ package booking
 
 import booking.models.AdvisorId
 import booking.models.BookingId
-import booking.modules.booking.domain.cancel
-import booking.modules.booking.domain.confirm
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.ReassignService
 import booking.modules.booking.inbound.http.models.ConfirmRequest
+import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.LockMode
 import booking.modules.booking.outbound.persistence.addClosure
@@ -26,7 +25,7 @@ import kotlin.test.assertTrue
 
 class ReassignTest {
     private val db = TestDb.create()
-    private val reassigner = ReassignService(CLOCK)
+    private val reassigner = ReassignService(CLOCK, BookingEventPublisher())
 
     private fun BranchTx.reconcile(advisor: AdvisorId? = null, within: Span? = null) =
         reassigner.reconcile(staff(), this, advisor, within)
@@ -39,7 +38,10 @@ class ReassignTest {
 
     private fun status(id: BookingId) = db.read { c ->
         c.query("SELECT status, advisor_id, version, lower(period) FROM booking WHERE id = ?", id) {
-            listOf(it.getString(1), AdvisorId(it.getObject(2, UUID::class.java)), it.getInt(3), it.getTimestamp(4).toInstant())
+            listOf(
+                it.getString(1), AdvisorId(it.getObject(2, UUID::class.java)), it.getInt(3),
+                it.getTimestamp(4).toInstant(),
+            )
         }.single()
     }
 
@@ -47,11 +49,12 @@ class ReassignTest {
         reconcile(advisor)
     }
 
-    private fun leave(f: Fixture, advisor: AdvisorId, from: Int, to: Int) = db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
-        val span = Span(f.at(TUESDAY, from), f.at(TUESDAY, to))
-        addShift(advisor, span, ShiftKind.LEAVE)
-        reconcile(advisor)
-    }
+    private fun leave(f: Fixture, advisor: AdvisorId, from: Int, to: Int) =
+        db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
+            val span = Span(f.at(TUESDAY, from), f.at(TUESDAY, to))
+            addShift(advisor, span, ShiftKind.LEAVE)
+            reconcile(advisor)
+        }
 
     @Test
     fun `an advisor off sick hands the booking to a free colleague, once`() {
@@ -143,6 +146,7 @@ class ReassignTest {
             reconcile(f.advisorId)
         }
         assertEquals(second, status(view.id)[1])
-        assertEquals(HttpStatusCode.Conflict, assertFailsWith<ModulithException> { db.cancel(staff(), view.id, 1) }.statusCode)
+        val failure = assertFailsWith<ModulithException> { db.cancel(staff(), view.id, 1) }
+        assertEquals(HttpStatusCode.Conflict, failure.statusCode)
     }
 }

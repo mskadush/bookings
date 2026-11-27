@@ -2,7 +2,6 @@ package booking
 
 import booking.models.Booking
 import booking.models.AppointmentTypeId
-import booking.modules.booking.domain.confirm
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.modules.booking.outbound.persistence.LockMode
@@ -76,7 +75,8 @@ class ConfirmTest {
         refused(unprocessable, "outside_hours") { db.book(f, caller(), f.at(TUESDAY, 8)) }
         refused(unprocessable, "not_on_grid") { db.book(f, caller(), f.at(TUESDAY, 10, 15)) }
         refused(unprocessable, "closed") { db.book(f, caller(), f.at(TUESDAY, 12)) }
-        refused(unprocessable, "unknown_type") { db.book(f, caller(), f.at(TUESDAY, 10), typeId = AppointmentTypeId(UUID.randomUUID())) }
+        val unknown = AppointmentTypeId(UUID.randomUUID())
+        refused(unprocessable, "unknown_type") { db.book(f, caller(), f.at(TUESDAY, 10), typeId = unknown) }
         assertEquals(0, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
     }
 
@@ -149,7 +149,9 @@ class ConfirmTest {
             }
         }
         assertTrue(held.await(5, TimeUnit.SECONDS))
-        val confirm = pool.submit<ModulithException> { assertFailsWith<ModulithException> { db.book(f, caller(), slot) } }
+        val confirm = pool.submit<ModulithException> {
+            assertFailsWith<ModulithException> { db.book(f, caller(), slot) }
+        }
         Thread.sleep(300)
         assertTrue(!confirm.isDone, "confirm did not wait for the closure")
         release.countDown()
@@ -172,14 +174,16 @@ class ConfirmTest {
         }.map { it.get(30, TimeUnit.SECONDS) }
         assertEquals(1, results.count { it == "CONFIRMED" })
         assertEquals(STORM - 1, results.count { it == "slot_taken" })
-        assertEquals(1, db.count("SELECT count(*) FROM outbox o JOIN booking b ON b.id = o.booking_id WHERE b.branch_id = ?", f.branchId))
+        val queued = "SELECT count(*) FROM outbox o JOIN booking b ON b.id = o.booking_id WHERE b.branch_id = ?"
+        assertEquals(1, db.count(queued, f.branchId))
     }
 
     @Test
     fun `the same confirm sent in parallel makes one booking and every answer matches`() {
         val f = Fixture(db)
         val who = caller()
-        val views = (1..5).map { pool.submit<Booking> { db.book(f, who, f.at(TUESDAY, 10)) } }.map { it.get(30, TimeUnit.SECONDS) }
+        val views = (1..5).map { pool.submit<Booking> { db.book(f, who, f.at(TUESDAY, 10)) } }
+            .map { it.get(30, TimeUnit.SECONDS) }
         assertEquals(1, views.map { it.id }.toSet().size)
         assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
     }

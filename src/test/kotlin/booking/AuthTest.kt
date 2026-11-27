@@ -1,8 +1,6 @@
 package booking
 
 import booking.models.BranchId
-import booking.modules.booking.domain.cancel
-import booking.modules.booking.domain.confirm
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.platform.infrastructure.auth.jwks
 import booking.platform.infrastructure.ktor.module
@@ -47,10 +45,12 @@ private const val AUDIENCE = "booking"
 private class Issuer(val name: String) {
     private val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(KEY_BITS) }.generateKeyPair()
 
-    private fun b64(n: BigInteger) = Base64.getUrlEncoder().withoutPadding().encodeToString(n.toByteArray().dropWhile { it == 0.toByte() }.toByteArray())
+    private fun b64(n: BigInteger) = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(n.toByteArray().dropWhile { it == 0.toByte() }.toByteArray())
 
     val jwks: String = (pair.public as RSAPublicKey).let {
-        """{"keys":[{"kty":"RSA","kid":"k1","use":"sig","alg":"RS256","n":"${b64(it.modulus)}","e":"${b64(it.publicExponent)}"}]}"""
+        """{"keys":[{"kty":"RSA","kid":"k1","use":"sig","alg":"RS256",""" +
+            """"n":"${b64(it.modulus)}","e":"${b64(it.publicExponent)}"}]}"""
     }
 
     fun token(
@@ -59,7 +59,8 @@ private class Issuer(val name: String) {
         expiresInMillis: Long = HOUR_MILLIS,
         audience: String = AUDIENCE,
     ): String =
-        JWT.create().withKeyId("k1").withIssuer(name).withAudience(audience).withSubject(subject).withClaim("email", "$subject@example.com")
+        JWT.create().withKeyId("k1").withIssuer(name).withAudience(audience).withSubject(subject)
+            .withClaim("email", "$subject@example.com")
             .withArrayClaim("roles", roles.toTypedArray())
             .withExpiresAt(Date(System.currentTimeMillis() + expiresInMillis))
             .sign(Algorithm.RSA256(null, pair.private as RSAPrivateKey))
@@ -84,21 +85,32 @@ class AuthTest {
     private val base = "http://127.0.0.1:${jwksServer.address.port}"
     private val f = Fixture(db)
     private val elsewhere = Fixture(db)
-    private val booking = db.confirm(CLOCK, caller(), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, 10).toString()))
+    private val booking =
+        db.confirm(CLOCK, caller(), ConfirmRequest(f.branchId, f.typeId, f.at(TUESDAY, 10).toString()))
 
     @AfterAll
     fun stop() = jwksServer.stop(0)
 
-    private fun assign(subject: String, branchId: BranchId, role: String, from: String = "2029-01-01", to: String = "2031-01-01") {
+    private fun assign(
+        subject: String,
+        branchId: BranchId,
+        role: String,
+        from: String = "2029-01-01",
+        to: String = "2031-01-01",
+    ) {
         db.exec(
-            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) VALUES (?, ?, ?::date, ?::date, ?)",
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+                "VALUES (?, ?, ?::date, ?::date, ?)",
             subject, branchId, from, to, role,
         )
     }
 
     private fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         application {
-            module(db, CLOCK, jwks(customerIdp.name, "$base/customer", AUDIENCE), jwks(staffIdp.name, "$base/staff", AUDIENCE))
+            module(
+                db, CLOCK,
+                jwks(customerIdp.name, "$base/customer", AUDIENCE), jwks(staffIdp.name, "$base/staff", AUDIENCE),
+            )
         }
         block()
     }
@@ -185,7 +197,8 @@ class AuthTest {
         val res = client.get("/staff/me") { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("me-user")}") }
         assertEquals(HttpStatusCode.OK, res.status)
         val got = Json.parseToJsonElement(res.bodyAsText()).jsonArray.map {
-            it.jsonObject["branchId"]!!.jsonPrimitive.content.let { BranchId(UUID.fromString(it)) } to it.jsonObject["role"]!!.jsonPrimitive.content
+            val branch = it.jsonObject["branchId"]!!.jsonPrimitive.content.let { id -> BranchId(UUID.fromString(id)) }
+            branch to it.jsonObject["role"]!!.jsonPrimitive.content
         }
         assertEquals(setOf(f.branchId to "staff", elsewhere.branchId to "manager"), got.toSet())
     }
