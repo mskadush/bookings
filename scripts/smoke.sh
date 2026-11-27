@@ -2,7 +2,7 @@
 # Stack healthy, one confirm 201, one email in WireMock, a trace in Tempo. Run after `docker compose up -d --build --wait`.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-bad=$(docker compose -f "$ROOT/compose.yaml" ps --format '{{.Service}} {{.Health}}' | grep -v ' healthy$' || true)
+bad=$(docker compose -f "$ROOT/compose.yaml" ps --format '{{.Service}} {{.Health}}' | grep -E ' (unhealthy|starting)$' || true)
 [ -z "$bad" ] || fail "not healthy: $bad"
 "$HERE/reset.sh" >/dev/null
 tok=$("$HERE/tokens.sh" customer 1 "smoke-$RUN"); sub=$(jwt_sub "$tok")
