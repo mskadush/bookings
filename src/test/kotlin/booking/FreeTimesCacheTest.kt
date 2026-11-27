@@ -52,7 +52,7 @@ class FreeTimesCacheTest {
     @Test
     fun `an entry expires after the TTL`() {
         load()
-        nanos.addAndGet(Duration.ofSeconds(59).toNanos())
+        nanos.addAndGet(Duration.ofSeconds(299).toNanos())
         load()
         assertEquals(1, loads)
         nanos.addAndGet(Duration.ofSeconds(2).toNanos())
