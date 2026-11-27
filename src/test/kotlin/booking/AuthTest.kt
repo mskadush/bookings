@@ -166,6 +166,18 @@ class AuthTest {
     }
 
     @Test
+    fun `schedule reads need the manager role at the branch, the staff role is refused`() = app {
+        assign("desk", f.branchId, "staff")
+        assign("boss", f.branchId, "manager")
+        val path = "/staff/branches/${f.branchId}/closures?from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:00Z"
+        val refused = client.get(path) { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("desk")}") }
+        assertEquals(HttpStatusCode.Forbidden, refused.status)
+        assertTrue("forbidden_schedule_read" in refused.bodyAsText())
+        val allowed = client.get(path) { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("boss")}") }
+        assertEquals(HttpStatusCode.OK, allowed.status)
+    }
+
+    @Test
     fun `a token without a staff role is 403 even with an assignment`() = app {
         assign("norole", f.branchId, "manager")
         assertEquals(HttpStatusCode.Forbidden, cancel(staffIdp.token("norole", roles = emptyList())).status)

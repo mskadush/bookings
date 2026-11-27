@@ -10,8 +10,8 @@ Source: `App.kt:47`, `Availability.kt:109`, `Confirm.kt:142`, `ChangeRoutes.kt:3
 | none | No token |
 | customer | Bearer JWT from the customer issuer; needs `sub` and `email` claims, else 401 `bad_token` (`Auth.kt:45`) |
 | staff | Bearer JWT from the staff issuer with `roles` containing `staff` or `manager`, else 403 `no_staff_role` |
-| staff, branch | As staff, plus a `staff_assignment` row valid today for the booking's or path's branch, else 403 `not_assigned` |
-| manager | As staff, branch, and the assignment role is `manager`, else 403 `manager_only` |
+| staff, branch | As staff, plus a `staff_assignment` row valid today for the booking's or path's branch, else 403 `forbidden_<permission>` |
+| manager | As staff, branch, and the assignment role is `manager`, else 403 `forbidden_schedule_read` or `forbidden_schedule_write` |
 
 ## Error shapes
 
@@ -26,7 +26,7 @@ Service code throws only 409 (WARN log) or 500 (ERROR log); 401 and 403 come fro
 | 400 | `bad_<name>` | Path or query id missing or not a UUID |
 | 401 | Ktor default (no JSON) | Missing, malformed or unverifiable token, wrong issuer, or wrong audience |
 | 401 | `bad_token` | Token verified but `sub`/`email` (customer) or `sub` (staff) missing |
-| 403 | `no_staff_role`, `not_assigned`, `manager_only` | See auth column |
+| 403 | `no_staff_role`, `forbidden_<permission>` | See auth column |
 | 409 | `<what>_not_found` | `branch`, `booking`, `closure`, `shift`, `advisor`. For a booking not owned by the calling customer: `booking_not_found` |
 | 409 | `unknown_reference` | A write names an id that does not exist (foreign key violation, SQLSTATE 23503), e.g. an unknown skill |
 | 409 | `slot_taken` | No advisor free at the time; body adds `nearby`, up to 5 free starts (UTC instants), omitted if none |
@@ -95,6 +95,6 @@ Auth: manager for the path branch. `from` and `to` are required ISO instants (40
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
-| GET | `/staff/branches/{id}/closures` | query `from`, `to` | 200 `[{id, from, to, reason}]` closures overlapping the window | 403 `manager_only`, 404 |
-| GET | `/staff/branches/{id}/advisors` | | 200 `[{id, name, active, skills:[skill id]}]`; `name` is the advisor's `staff_subject` | 403 `manager_only`, 404 |
-| GET | `/staff/branches/{id}/advisors/{advisor}/shifts` | query `from`, `to` | 200 `[{id, kind:"SHIFT"|"LEAVE", from, to}]` overlapping the window | 403 `manager_only`, 404 `advisor_not_found` |
+| GET | `/staff/branches/{id}/closures` | query `from`, `to` | 200 `[{id, from, to, reason}]` closures overlapping the window | 403 `forbidden_schedule_read`, 404 |
+| GET | `/staff/branches/{id}/advisors` | | 200 `[{id, name, active, skills:[skill id]}]`; `name` is the advisor's `staff_subject` | 403 `forbidden_schedule_read`, 404 |
+| GET | `/staff/branches/{id}/advisors/{advisor}/shifts` | query `from`, `to` | 200 `[{id, kind:"SHIFT"|"LEAVE", from, to}]` overlapping the window | 403 `forbidden_schedule_read`, 404 `advisor_not_found` |

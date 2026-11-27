@@ -8,7 +8,9 @@ import booking.models.SkillId
 import booking.modules.booking.domain.AdvisorService
 import booking.modules.booking.domain.ScheduleService
 import booking.modules.booking.domain.StaffAccessService
+import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.domain.models.Hours
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.inbound.http.models.ActiveBody
@@ -34,12 +36,12 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 
-// The route's branch, once the caller is known to manage it.
+// The route's branch, once the caller is known to hold the operation's permission there.
 private class Managed(val ctx: RequestContext, val branchId: BranchId)
 
-private suspend fun ApplicationCall.managed(access: StaffAccessService): Managed {
+private suspend fun ApplicationCall.managed(access: StaffAccessService, op: BookingOperation): Managed {
     val branchId = BranchId(uuid("id"))
-    staffFor(access, branchId, manager = true)
+    staffFor(access, branchId, op)
     return Managed(requestContext(STAFF), branchId)
 }
 
@@ -58,19 +60,19 @@ fun Route.scheduleRoutes(access: StaffAccessService, schedule: ScheduleService, 
             val body = call.receive<HoursBody>()
             val day = DayOfWeek.of(call.int("dow"))
             val hours = Hours(LocalTime.parse(body.open), LocalTime.parse(body.close))
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.HoursPut)
             schedule.setOpeningHours(m.ctx, m.branchId, day, hours)
             call.respond(HttpStatusCode.NoContent)
         }
         post("/closures") {
             val body = call.receive<SpanBody>()
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.ClosureCreate)
             val id = schedule.addClosure(m.ctx, m.branchId, body.span(), body.reason)
             call.respond(HttpStatusCode.Created, IdBody(id.value))
         }
         delete("/closures/{closure}") {
             val closureId = ClosureId(call.uuid("closure"))
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.ClosureDelete)
             schedule.removeClosure(m.ctx, m.branchId, closureId)
             call.respond(HttpStatusCode.NoContent)
         }
@@ -83,17 +85,17 @@ fun Route.scheduleRoutes(access: StaffAccessService, schedule: ScheduleService, 
 private fun Route.scheduleReads(access: StaffAccessService, schedule: ScheduleService, advisors: AdvisorService) {
     get("/closures") {
         val window = call.window()
-        val m = call.managed(access)
+        val m = call.managed(access, Operations.ClosureList)
         call.respond(schedule.closures(m.ctx, m.branchId, window))
     }
     get("/advisors") {
-        val m = call.managed(access)
+        val m = call.managed(access, Operations.AdvisorList)
         call.respond(advisors.advisors(m.ctx, m.branchId))
     }
     get("/advisors/{advisor}/shifts") {
         val advisorId = AdvisorId(call.uuid("advisor"))
         val window = call.window()
-        val m = call.managed(access)
+        val m = call.managed(access, Operations.ShiftList)
         call.respond(schedule.shifts(m.ctx, m.branchId, advisorId, window))
     }
 }
@@ -104,35 +106,35 @@ private fun Route.advisorRoutes(access: StaffAccessService, schedule: ScheduleSe
             val body = call.receive<SpanBody>()
             val advisorId = AdvisorId(call.uuid("advisor"))
             val kind = ShiftKind.valueOf(body.kind)
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.ShiftCreate)
             val id = schedule.addShift(m.ctx, m.branchId, advisorId, body.span(), kind)
             call.respond(HttpStatusCode.Created, IdBody(id.value))
         }
         delete("/shifts/{shift}") {
             val advisorId = AdvisorId(call.uuid("advisor"))
             val shiftId = ShiftId(call.uuid("shift"))
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.ShiftDelete)
             schedule.removeShift(m.ctx, m.branchId, advisorId, shiftId)
             call.respond(HttpStatusCode.NoContent)
         }
         put("/skills/{skill}") {
             val advisorId = AdvisorId(call.uuid("advisor"))
             val skillId = SkillId(call.uuid("skill"))
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.SkillPut)
             advisors.grantSkill(m.ctx, m.branchId, advisorId, skillId)
             call.respond(HttpStatusCode.NoContent)
         }
         delete("/skills/{skill}") {
             val advisorId = AdvisorId(call.uuid("advisor"))
             val skillId = SkillId(call.uuid("skill"))
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.SkillDelete)
             advisors.revokeSkill(m.ctx, m.branchId, advisorId, skillId)
             call.respond(HttpStatusCode.NoContent)
         }
         put("/active") {
             val body = call.receive<ActiveBody>()
             val advisorId = AdvisorId(call.uuid("advisor"))
-            val m = call.managed(access)
+            val m = call.managed(access, Operations.ActivePut)
             advisors.setActive(m.ctx, m.branchId, advisorId, body.active)
             call.respond(HttpStatusCode.NoContent)
         }

@@ -1,6 +1,7 @@
 package booking.platform.infrastructure.ktor
 
 import booking.modules.booking.domain.AdvisorService
+import booking.modules.booking.domain.AuthorizerBoot
 import booking.modules.booking.domain.AvailabilityService
 import booking.modules.booking.domain.BookingChangeService
 import booking.modules.booking.domain.BookingConfirmService
@@ -54,6 +55,7 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
     install(ContentNegotiation) { json() }
     install(StatusPages) { exception<Throwable> { call, cause -> call.respondFailure(cause) } }
     installAuth(customerAuth, staffAuth)
+    AuthorizerBoot(db).boot()
     val events = BranchNotificationSource(db.cfg)
     monitor.subscribe(ApplicationStopped) { events.close() }
     val lock = BranchLock(db)

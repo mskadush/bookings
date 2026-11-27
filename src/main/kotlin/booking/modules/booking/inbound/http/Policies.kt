@@ -3,6 +3,7 @@ package booking.modules.booking.inbound.http
 import booking.models.BranchId
 import booking.models.Staff
 import booking.modules.booking.domain.StaffAccessService
+import booking.modules.booking.domain.models.BookingOperation
 import booking.platform.infrastructure.ktor.refusal
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -20,9 +21,10 @@ internal fun ApplicationCall.staffSubject(): String {
 }
 
 /**
- * Staff may act on [branchId] only with a coarse `roles` claim in the token and an assignment row valid today.
+ * Staff may run [op] on [branchId] only with a coarse `roles` claim in the token and a role there, valid today,
+ * that holds the operation's permission.
  *
- * Callers pass the branch loaded from the booking, never one the client sent. [manager] needs the manager role.
+ * Callers pass the branch loaded from the booking, never one the client sent.
  */
-suspend fun ApplicationCall.staffFor(access: StaffAccessService, branchId: BranchId, manager: Boolean = false): Staff =
-    access.staffFor(staffSubject(), branchId, manager)
+suspend fun ApplicationCall.staffFor(access: StaffAccessService, branchId: BranchId, op: BookingOperation): Staff =
+    access.staffFor(staffSubject(), branchId, op)

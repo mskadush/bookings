@@ -4,18 +4,27 @@ import booking.models.Assignment
 import booking.models.BookingId
 import booking.models.BranchId
 import booking.models.Staff
+import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.outbound.persistence.assignmentsOf
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchOf
+import booking.modules.booking.outbound.persistence.permissionsOf
 import booking.modules.booking.outbound.persistence.reading
 import booking.modules.booking.outbound.persistence.rolesAt
-import booking.platform.infrastructure.ktor.refusal
 import booking.platform.infrastructure.persistence.Db
-import io.ktor.http.HttpStatusCode
+import za.skadush.framework.authz.Ask
+import za.skadush.framework.authz.Authorizer
+import za.skadush.framework.authz.HeldPermissions
+import za.skadush.framework.authz.PermissionId
 import java.time.Clock
 import java.time.LocalDate
 
-/** Who may act on which branch: the assignment rows behind a staff token's coarse role claim. */
+// What a staff caller holds on one branch today, read before the synchronous authorizer runs.
+private class Held(val permissions: Set<PermissionId>)
+
+private val authorizer = Authorizer<Held>(HeldPermissions { held, _ -> held.permissions })
+
+/** Who may act on which branch: assignment rows give the roles, the authorizer checks their permissions. */
 class StaffAccessService(private val db: Db, private val clock: Clock) {
     /**
      * The branch a booking is on. An unknown booking is 409 `booking_not_found`, before any branch check.
@@ -24,15 +33,16 @@ class StaffAccessService(private val db: Db, private val clock: Clock) {
      */
     suspend fun branchOfBooking(bookingId: BookingId): BranchId = db.reading { branchOf(bookingId) }
 
-    /** [subject] as staff of [branchId] today, or 403. A manager-only action needs the manager role. */
-    suspend fun staffFor(subject: String, branchId: BranchId, manager: Boolean): Staff {
-        val role = db.reading {
+    /** [subject] as staff running [op] on [branchId] today, or 403 `forbidden_<permission>`. */
+    suspend fun staffFor(subject: String, branchId: BranchId, op: BookingOperation): Staff {
+        val permission = checkNotNull(op.permission) { "${op.id} needs no staff permission" }
+        val (roles, held) = db.reading {
             val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
             val roles = rolesAt(subject, branchId, today)
-            if ("manager" in roles) "manager" else roles.firstOrNull()
-        } ?: throw refusal(HttpStatusCode.Forbidden, "not_assigned")
-        if (manager && role != "manager") throw refusal(HttpStatusCode.Forbidden, "manager_only")
-        return Staff(subject, role)
+            roles to permissionsOf(roles).map { PermissionId(it) }.toSet()
+        }
+        authorizer.ensure(Ask(Held(held), permission, branchId.value.toString()))
+        return Staff(subject, if ("manager" in roles) "manager" else roles.first())
     }
 
     /** The assignments of [subject] valid today, each on its branch's own date. */

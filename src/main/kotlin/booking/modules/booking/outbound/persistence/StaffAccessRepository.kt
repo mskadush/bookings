@@ -1,6 +1,7 @@
 package booking.modules.booking.outbound.persistence
 
 import booking.models.BranchId
+import booking.modules.booking.outbound.persistence.models.AssignmentRow
 import booking.modules.booking.outbound.persistence.models.Branches
 import booking.modules.booking.outbound.persistence.models.StaffAssignments
 import org.jetbrains.exposed.v1.core.JoinType
@@ -11,15 +12,6 @@ import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.jdbc.select
 import java.time.LocalDate
 import java.time.ZoneId
-
-/** One assignment row with the zone of its branch, so the caller can judge validity on the branch's own date. */
-class AssignmentRow(
-    val branchId: BranchId,
-    val role: String,
-    val validFrom: LocalDate,
-    val validTo: LocalDate,
-    val zone: ZoneId,
-)
 
 /** The roles [subject] holds at [branchId] on [today]. */
 fun ReadTx.rolesAt(subject: String, branchId: BranchId, today: LocalDate): List<String> =

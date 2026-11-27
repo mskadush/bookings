@@ -28,7 +28,11 @@ ORDER BY (role = 'manager') DESC LIMIT 1
 ```
 
 - Callers pass a branch loaded from the booking (booking routes) or the path (branch routes), never a client body field.
-- Schedule writes need role `manager` (`manager_only` otherwise).
+- The role's permissions come from the authorizer catalogue (`authz_*` tables, seeded once through `authz_seed_ledger`).
+  A route needs the permission of its operation on the branch, else 403 `forbidden_<permission>`
+  (`forbidden_booking_change`, `forbidden_calendar_read`, `forbidden_schedule_read`, `forbidden_schedule_write`).
+  Schedule routes need `manager`; `staff` holds `booking.change` and `calendar.read`. Boot fails if a declared
+  operation has no catalogue row.
 - "Today" is each branch's local date, both in `staffFor` and in `GET /staff/me` (per assignment). The staff app takes its
   branch list from `/staff/me`, not from the token.
 - Seed: every advisor `staff-<branch>-<n>` is assigned to its branch from the migration day for 365 days, `n = 1` as
