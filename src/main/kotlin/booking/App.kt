@@ -43,7 +43,7 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
     }
     installAuth(customerAuth, staffAuth)
     val events = BranchEvents(db.cfg)
-    environment.monitor.subscribe(ApplicationStopped) { events.close() }
+    monitor.subscribe(ApplicationStopped) { events.close() }
     routing {
         get("/healthz") { call.respondText("ok") }
         authenticate("customer") {
@@ -52,6 +52,7 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
             customerChangeRoutes(db, clock)
         }
         authenticate("staff") {
+            staffMeRoute(db, clock)
             scheduleRoutes(db, clock)
             staffBookingRoutes(db, clock, events)
         }

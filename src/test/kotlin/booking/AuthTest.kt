@@ -9,6 +9,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -24,6 +25,10 @@ import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.util.Base64
 import java.util.Date
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -149,5 +154,19 @@ class AuthTest {
         }
         assertEquals(HttpStatusCode.Forbidden, put("clerk").status)
         assertEquals(HttpStatusCode.NoContent, put("boss").status)
+    }
+
+    @Test
+    fun `staff me lists today's assignments and needs a staff token`() = app {
+        assign("me-user", f.branchId, "staff")
+        assign("me-user", elsewhere.branchId, "manager")
+        assign("me-user", elsewhere.branchId, "staff", from = "2020-01-01", to = "2020-12-31")
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/staff/me").status)
+        val res = client.get("/staff/me") { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("me-user")}") }
+        assertEquals(HttpStatusCode.OK, res.status)
+        val got = Json.parseToJsonElement(res.bodyAsText()).jsonArray.map {
+            it.jsonObject["branchId"]!!.jsonPrimitive.content.toLong() to it.jsonObject["role"]!!.jsonPrimitive.content
+        }
+        assertEquals(listOf(f.branchId to "staff", elsewhere.branchId to "manager").sortedBy { it.first }, got)
     }
 }
