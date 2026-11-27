@@ -1,5 +1,6 @@
 package booking
 
+import booking.models.BookingId
 import booking.modules.booking.domain.cancel
 import booking.modules.booking.domain.confirm
 import booking.modules.booking.domain.finish
@@ -26,7 +27,7 @@ class ChangeTest {
         assertEquals(code, e.errorCode)
     }
 
-    private fun events(id: UUID, event: String) =
+    private fun events(id: BookingId, event: String) =
         db.count("SELECT count(*) FROM outbox WHERE booking_id = ? AND event = ?", id, event)
 
     @Test

@@ -46,4 +46,11 @@ class ArchTest {
             assertTrue(!builds.containsMatchIn(text), "${file.name} builds a BranchTx")
         }
     }
+
+    @Test
+    fun `reassign and schedule services import no Exposed`() {
+        for (file in sources.filter { it.name == "ReassignService.kt" || it.name == "ScheduleService.kt" }) {
+            assertTrue("org.jetbrains.exposed" !in file.readText(), "${file.name} imports Exposed")
+        }
+    }
 }

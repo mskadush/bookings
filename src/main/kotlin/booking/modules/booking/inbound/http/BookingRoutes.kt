@@ -1,5 +1,6 @@
 package booking.modules.booking.inbound.http
 
+import booking.models.BookingId
 import booking.modules.booking.domain.cancel
 import booking.modules.booking.domain.confirm
 import booking.modules.booking.domain.reschedule
@@ -34,13 +35,13 @@ fun Route.confirmRoute(db: Db, clock: Clock) {
 fun Route.customerChangeRoutes(db: Db, clock: Clock) {
     post("/bookings/{id}/cancel") {
         val ctx = call.requestContext(CUSTOMER)
-        val id = call.uuid("id")
+        val id = BookingId(call.uuid("id"))
         val body = call.receive<VersionBody>()
         call.respond(blocking { db.cancel(ctx, id, body.version) })
     }
     post("/bookings/{id}/reschedule") {
         val ctx = call.requestContext(CUSTOMER)
-        val id = call.uuid("id")
+        val id = BookingId(call.uuid("id"))
         val body = call.receive<RescheduleBody>()
         val start = Instant.parse(body.start)
         call.respond(blocking { db.reschedule(ctx, clock, id, body.version, start) })

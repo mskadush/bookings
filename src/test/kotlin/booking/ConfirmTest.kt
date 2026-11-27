@@ -1,6 +1,7 @@
 package booking
 
 import booking.models.Booking
+import booking.models.AppointmentTypeId
 import booking.modules.booking.domain.confirm
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.inbound.http.models.ConfirmRequest
@@ -38,7 +39,7 @@ class ConfirmTest {
         pool.shutdownNow()
     }
 
-    private fun Db.book(f: Fixture, who: TestCaller, start: Instant, typeId: UUID = f.typeId) =
+    private fun Db.book(f: Fixture, who: TestCaller, start: Instant, typeId: AppointmentTypeId = f.typeId) =
         confirm(CLOCK, who, ConfirmRequest(f.branchId, typeId, start.toString()))
 
     private fun refused(status: HttpStatusCode, code: String, block: () -> Unit): ModulithException {
@@ -75,7 +76,7 @@ class ConfirmTest {
         refused(unprocessable, "outside_hours") { db.book(f, caller(), f.at(TUESDAY, 8)) }
         refused(unprocessable, "not_on_grid") { db.book(f, caller(), f.at(TUESDAY, 10, 15)) }
         refused(unprocessable, "closed") { db.book(f, caller(), f.at(TUESDAY, 12)) }
-        refused(unprocessable, "unknown_type") { db.book(f, caller(), f.at(TUESDAY, 10), typeId = UUID.randomUUID()) }
+        refused(unprocessable, "unknown_type") { db.book(f, caller(), f.at(TUESDAY, 10), typeId = AppointmentTypeId(UUID.randomUUID())) }
         assertEquals(0, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
     }
 

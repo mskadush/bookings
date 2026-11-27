@@ -1,5 +1,6 @@
 package booking.modules.booking.outbound.events
 
+import booking.models.BookingId
 import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.models.Audit
 import booking.modules.booking.outbound.persistence.models.Outbox
@@ -8,10 +9,9 @@ import kotlinx.serialization.json.put
 import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
-import java.util.UUID
 
 /** Mail (when [mail]), audit and NOTIFY for one change, in the change's own transaction. */
-internal fun BranchTx.record(bookingId: UUID, what: String, version: Int, who: String, mail: Boolean = true) {
+internal fun BranchTx.record(bookingId: BookingId, what: String, version: Int, who: String, mail: Boolean = true) {
     val payload = buildJsonObject {
         put("bookingId", "$bookingId")
         put("branchId", "$branchId")
@@ -20,14 +20,14 @@ internal fun BranchTx.record(bookingId: UUID, what: String, version: Int, who: S
     }.toString()
     if (mail) {
         Outbox.insert {
-            it[Outbox.bookingId] = bookingId
+            it[Outbox.bookingId] = bookingId.value
             it[event] = what
             it[Outbox.version] = version
             it[Outbox.payload] = payload
         }
     }
     Audit.insert {
-        it[Audit.bookingId] = bookingId
+        it[Audit.bookingId] = bookingId.value
         it[Audit.who] = who
         it[Audit.what] = what
     }

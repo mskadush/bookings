@@ -1,5 +1,8 @@
 package booking.modules.booking.inbound.http
 
+import booking.models.AppointmentTypeId
+import booking.models.BranchId
+import booking.models.SkillId
 import booking.modules.booking.domain.freeStarts
 import booking.modules.booking.inbound.http.models.FreeTimesResponse
 import booking.modules.booking.outbound.persistence.PAGE_SIZE
@@ -26,13 +29,13 @@ fun Route.pickerRoutes(db: Db, clock: Clock) {
         call.respond(db.reading { AppointmentTypes.selectAll().orderBy(AppointmentTypes.name).map { it.type() } })
     }
     get("/branches") {
-        val skill = call.uuid("skill")
+        val skill = SkillId(call.uuid("skill"))
         val offset = (call.parameters["page"]?.toLong() ?: 0L) * PAGE_SIZE
         call.respond(db.reading { branchesWithSkill(skill, offset) })
     }
     get("/branches/{id}/free") {
-        val branchId = call.uuid("id")
-        val typeId = call.uuid("type")
+        val branchId = BranchId(call.uuid("id"))
+        val typeId = AppointmentTypeId(call.uuid("type"))
         val day = call.day()
         call.respond(
             db.reading {

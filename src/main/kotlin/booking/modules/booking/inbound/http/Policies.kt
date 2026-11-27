@@ -1,5 +1,6 @@
 package booking.modules.booking.inbound.http
 
+import booking.models.BranchId
 import booking.models.Staff
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.models.StaffAssignments
@@ -17,7 +18,6 @@ import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.jdbc.select
 import java.time.Clock
 import java.time.LocalDate
-import java.util.UUID
 
 private val STAFF_ROLES = setOf("staff", "manager")
 
@@ -34,13 +34,13 @@ internal fun ApplicationCall.staffSubject(): String {
  *
  * Callers pass the branch loaded from the booking, never one the client sent. [manager] needs the manager role.
  */
-suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: UUID, manager: Boolean = false): Staff {
+suspend fun ApplicationCall.staffFor(db: Db, clock: Clock, branchId: BranchId, manager: Boolean = false): Staff {
     val subject = staffSubject()
     val role = db.reading {
         val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
         val roles = StaffAssignments.select(StaffAssignments.role)
             .where {
-                (StaffAssignments.staffSubject eq subject) and (StaffAssignments.branchId eq branchId) and
+                (StaffAssignments.staffSubject eq subject) and (StaffAssignments.branchId eq branchId.value) and
                     (StaffAssignments.validFrom lessEq today) and (StaffAssignments.validTo greaterEq today)
             }
             .map { it[StaffAssignments.role] }

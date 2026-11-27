@@ -1,5 +1,14 @@
 package booking
 
+import booking.models.AdvisorId
+import booking.models.AppointmentTypeId
+import booking.models.BookingId
+import booking.models.BranchId
+import booking.models.ClosureId
+import booking.models.CustomerId
+import booking.models.EntityId
+import booking.models.ShiftId
+import booking.models.SkillId
 import booking.modules.booking.domain.confirm
 import booking.modules.booking.inbound.http.models.ConfirmRequest
 import booking.platform.infrastructure.auth.CUSTOMER
@@ -61,19 +70,25 @@ object TestDb {
 }
 
 // Test-only raw JDBC: tests arrange and inspect rows without the production code under test.
-private fun PreparedStatement.bind(args: Array<out Comparable<*>>) {
-    args.forEachIndexed { i, a -> setObject(i + 1, if (a is Instant) a.atOffset(ZoneOffset.UTC) else a) }
+private fun bound(a: Any): Any = when (a) {
+    is Instant -> a.atOffset(ZoneOffset.UTC)
+    is EntityId -> a.value
+    else -> a
+}
+
+private fun PreparedStatement.bind(args: Array<out Any>) {
+    args.forEachIndexed { i, a -> setObject(i + 1, bound(a)) }
 }
 
 /** Runs a query and maps every row. */
-fun <T> Connection.query(sql: String, vararg args: Comparable<*>, map: (ResultSet) -> T): List<T> =
+fun <T> Connection.query(sql: String, vararg args: Any, map: (ResultSet) -> T): List<T> =
     prepareStatement(sql).use { ps ->
         ps.bind(args)
         ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
     }
 
 /** Runs an INSERT, UPDATE or DELETE and returns the row count. */
-fun Connection.update(sql: String, vararg args: Comparable<*>): Int =
+fun Connection.update(sql: String, vararg args: Any): Int =
     prepareStatement(sql).use { ps ->
         ps.bind(args)
         ps.executeUpdate()
@@ -82,21 +97,23 @@ fun Connection.update(sql: String, vararg args: Comparable<*>): Int =
 /** One pooled connection in autocommit mode. */
 fun <T> Db.read(block: (Connection) -> T): T = ds.connection.use(block)
 
-fun Db.insert(sql: String, vararg args: Comparable<*>): UUID = read { c -> c.query(sql, *args) { it.getObject(1, UUID::class.java) }.single() }
+fun Db.insert(sql: String, vararg args: Any): UUID = read { c -> c.query(sql, *args) { it.getObject(1, UUID::class.java) }.single() }
 
-fun Db.count(sql: String, vararg args: Comparable<*>): Int = read { c -> c.query(sql, *args) { it.getInt(1) }.single() }
+fun Db.count(sql: String, vararg args: Any): Int = read { c -> c.query(sql, *args) { it.getInt(1) }.single() }
 
-fun Db.exec(sql: String, vararg args: Comparable<*>): Int = read { c -> c.update(sql, *args) }
+fun Db.exec(sql: String, vararg args: Any): Int = read { c -> c.update(sql, *args) }
 
 /** One bank, branch, skill, 30 and 60 minute types, and one advisor on shift every Tuesday-test day. */
 class Fixture(val db: Db, zone: String = "Europe/London") {
     val zone: ZoneId = ZoneId.of(zone)
     val bankId = db.insert("INSERT INTO bank (name) VALUES ('Test') RETURNING id")
-    val branchId = db.insert("INSERT INTO branch (bank_id, name, time_zone) VALUES (?, 'B', ?) RETURNING id", bankId, zone)
-    val skillId = db.insert("INSERT INTO skill (name) VALUES (?) RETURNING id", "skill-" + UUID.randomUUID())
+    val branchId = BranchId(
+        db.insert("INSERT INTO branch (bank_id, name, time_zone) VALUES (?, 'B', ?) RETURNING id", bankId, zone),
+    )
+    val skillId = SkillId(db.insert("INSERT INTO skill (name) VALUES (?) RETURNING id", "skill-" + UUID.randomUUID()))
     val typeId = type(30)
     val type60Id = type(60)
-    val advisorId: UUID
+    val advisorId: AdvisorId
 
     init {
         for (d in 1..7) {
@@ -108,50 +125,59 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
         advisorId = advisor()
     }
 
-    private fun type(minutes: Int) = db.insert(
-        "INSERT INTO appointment_type (name, duration_minutes, skill_id) VALUES ('t', ?, ?) RETURNING id", minutes, skillId,
+    private fun type(minutes: Int) = AppointmentTypeId(
+        db.insert(
+            "INSERT INTO appointment_type (name, duration_minutes, skill_id) VALUES ('t', ?, ?) RETURNING id",
+            minutes, skillId,
+        ),
     )
 
     fun at(day: LocalDate, hour: Int, minute: Int = 0): Instant = day.atTime(hour, minute).atZone(zone).toInstant()
 
     /** A new advisor with the skill and a 09:00-17:00 shift on [TUESDAY]. */
-    fun advisor(): UUID {
+    fun advisor(): AdvisorId {
         Thread.sleep(2) // advisors are tried in id order, and a UUIDv7 only orders across milliseconds
-        val id = db.insert(
-            "INSERT INTO advisor (branch_id, staff_subject) VALUES (?, ?) RETURNING id", branchId, "s-" + UUID.randomUUID(),
+        val id = AdvisorId(
+            db.insert(
+                "INSERT INTO advisor (branch_id, staff_subject) VALUES (?, ?) RETURNING id",
+                branchId, "s-" + UUID.randomUUID(),
+            ),
         )
         db.exec("INSERT INTO advisor_skill (advisor_id, skill_id) VALUES (?, ?)", id, skillId)
         shift(id, at(TUESDAY, 9), at(TUESDAY, 17), "SHIFT")
         return id
     }
 
-    fun shift(advisor: UUID, from: Instant, to: Instant, kind: String): UUID = db.insert(
+    fun shift(advisor: AdvisorId, from: Instant, to: Instant, kind: String): ShiftId = ShiftId(db.insert(
         "INSERT INTO advisor_shift (advisor_id, period, kind) VALUES (?, tstzrange(?, ?, '[)'), ?) RETURNING id",
         advisor, from, to, kind,
-    )
+    ))
 
-    fun closure(from: Instant, to: Instant): UUID = db.insert(
+    fun closure(from: Instant, to: Instant): ClosureId = ClosureId(db.insert(
         "INSERT INTO closure (branch_id, period, reason) VALUES (?, tstzrange(?, ?, '[)'), 'test') RETURNING id",
         branchId, from, to,
-    )
+    ))
 
-    fun customer(): UUID = db.insert(
-        "INSERT INTO customer (external_subject, email) VALUES (?, 'c@example.com') RETURNING id", "c-" + UUID.randomUUID(),
+    fun customer(): CustomerId = CustomerId(
+        db.insert(
+            "INSERT INTO customer (external_subject, email) VALUES (?, 'c@example.com') RETURNING id",
+            "c-" + UUID.randomUUID(),
+        ),
     )
 
     /** Inserts a booking row directly, so constraint tests skip the confirm checks. */
     fun book(
-        customer: UUID,
-        advisor: UUID,
+        customer: CustomerId,
+        advisor: AdvisorId,
         from: Instant,
         to: Instant,
         status: String = "CONFIRMED",
         day: LocalDate = TUESDAY,
-    ): UUID = db.insert(
+    ): BookingId = BookingId(db.insert(
         """INSERT INTO booking (customer_id, advisor_id, branch_id, type_id, period, local_date, status)
            VALUES (?, ?, ?, ?, tstzrange(?, ?, '[)'), ?, ?) RETURNING id""",
         customer, advisor, branchId, typeId, from, to, day, status,
-    )
+    ))
 }
 
 /** A customer for the service entry points: the subject and email of the token, and the context built from it. */

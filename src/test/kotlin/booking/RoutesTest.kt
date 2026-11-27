@@ -201,12 +201,12 @@ class RoutesTest {
         val closures = get("$base/closures?$window", "read-boss")
         assertEquals(HttpStatusCode.OK, closures.status)
         val first = Json.parseToJsonElement(closures.bodyAsText()).jsonArray.single().jsonObject
-        assertEquals(closure, first["id"]!!.jsonPrimitive.content.let(UUID::fromString))
+        assertEquals(closure.value, first["id"]!!.jsonPrimitive.content.let(UUID::fromString))
         assertEquals(g.at(TUESDAY, 12).toString(), first["from"]!!.jsonPrimitive.content)
 
         val advisors = Json.parseToJsonElement(get("$base/advisors", "read-boss").bodyAsText()).jsonArray.single().jsonObject
-        assertEquals(g.advisorId, advisors["id"]!!.jsonPrimitive.content.let(UUID::fromString))
-        assertEquals(listOf(g.skillId), advisors["skills"]!!.jsonArray.map { it.jsonPrimitive.content.let(UUID::fromString) })
+        assertEquals(g.advisorId.value, advisors["id"]!!.jsonPrimitive.content.let(UUID::fromString))
+        assertEquals(listOf(g.skillId.value), advisors["skills"]!!.jsonArray.map { it.jsonPrimitive.content.let(UUID::fromString) })
 
         val shifts = get("$base/advisors/${g.advisorId}/shifts?$window", "read-boss")
         assertEquals(HttpStatusCode.OK, shifts.status)

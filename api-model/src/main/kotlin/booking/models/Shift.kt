@@ -1,12 +1,7 @@
-@file:UseSerializers(UuidSerializer::class)
-
 package booking.models
 
-import booking.UuidSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
-import java.util.UUID
 
 /** A shift or leave of one advisor. [kind] is SHIFT or LEAVE. */
 @Serializable
-class Shift(val id: UUID, val kind: String, val from: String, val to: String)
+class Shift(val id: ShiftId, val kind: String, val from: String, val to: String)

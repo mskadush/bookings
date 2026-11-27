@@ -1,7 +1,11 @@
 package booking.modules.booking.domain
 
+import booking.models.AdvisorId
 import booking.models.AppointmentType
+import booking.models.AppointmentTypeId
 import booking.models.Booking
+import booking.models.BookingId
+import booking.models.CustomerId
 import booking.modules.booking.domain.models.BranchInfo
 import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
@@ -34,7 +38,6 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.util.UUID
 
 private const val NEARBY = 5
 
@@ -53,7 +56,7 @@ fun Db.confirm(clock: Clock, ctx: RequestContext, email: String, req: ConfirmReq
         val slot = Span(start, start.plus(Duration.ofMinutes(type.durationMinutes.toLong())))
         val existing = Bookings.selectAll()
             .where {
-                (Bookings.customerId eq customerId) and (Bookings.localDate eq day.day) and
+                (Bookings.customerId eq customerId.value) and (Bookings.localDate eq day.day) and
                     (Bookings.status neq "CANCELLED")
             }
             .firstOrNull()?.booking()
@@ -89,34 +92,34 @@ private fun replayOrRefuse(existing: Booking, req: ConfirmRequest, slot: Span): 
     }
 
 // The customer row is created on first sight, then locked: one confirm per customer at a time.
-private fun lockCustomer(subject: String, email: String): UUID {
+private fun lockCustomer(subject: String, email: String): CustomerId {
     Customers.insertIgnore {
         it[externalSubject] = subject
         it[Customers.email] = email
     }
     return Customers.select(Customers.id).where { Customers.externalSubject eq subject }
-        .forUpdate(ForUpdateOption.ForUpdate).single()[Customers.id]
+        .forUpdate(ForUpdateOption.ForUpdate).single()[Customers.id].let { CustomerId(it) }
 }
 
 // A savepoint lets the next advisor be tried after a clash aborts the statement.
 private fun BranchTx.tryInsert(
-    customerId: UUID,
-    advisorId: UUID,
-    typeId: UUID,
+    customerId: CustomerId,
+    advisorId: AdvisorId,
+    typeId: AppointmentTypeId,
     slot: Span,
     day: LocalDate,
 ): Booking? = try {
     val id = attempt {
         Bookings.insertReturning(listOf(Bookings.id)) {
-            it[Bookings.customerId] = customerId
-            it[Bookings.advisorId] = advisorId
-            it[Bookings.branchId] = this@tryInsert.branchId
-            it[Bookings.typeId] = typeId
+            it[Bookings.customerId] = customerId.value
+            it[Bookings.advisorId] = advisorId.value
+            it[Bookings.branchId] = this@tryInsert.branchId.value
+            it[Bookings.typeId] = typeId.value
             it[period] = slot
             it[localDate] = day
         }.single()[Bookings.id]
     }
-    Booking(id, branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "$day", "CONFIRMED", 1)
+    Booking(BookingId(id), branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "$day", "CONFIRMED", 1)
 } catch (e: ExposedSQLException) {
     when (e.violation) {
         Violation.OVERLAP -> null

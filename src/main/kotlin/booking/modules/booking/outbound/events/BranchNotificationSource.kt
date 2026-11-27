@@ -1,5 +1,6 @@
 package booking.modules.booking.outbound.events
 
+import booking.models.BranchId
 import booking.platform.infrastructure.config.DbConfig
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -42,7 +43,7 @@ class BranchNotificationSource(private val cfg: DbConfig) : AutoCloseable {
     }
 
     /** The payloads of one branch: NOTIFY payloads, and RESYNC after a reconnect. */
-    fun events(branchId: UUID): Flow<String> = flow(branchId).asSharedFlow()
+    fun events(branchId: BranchId): Flow<String> = flow(branchId.value).asSharedFlow()
 
     override fun close() {
         running = false

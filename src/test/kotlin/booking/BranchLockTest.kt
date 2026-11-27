@@ -1,5 +1,6 @@
 package booking
 
+import booking.models.BranchId
 import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
@@ -137,6 +138,6 @@ class BranchLockTest {
 
     @Test
     fun `an unknown branch is not found`() {
-        assertFailsWith<ModulithException> { db.inBranchTx(UUID.randomUUID(), LockMode.SHARED) { } }
+        assertFailsWith<ModulithException> { db.inBranchTx(BranchId(UUID.randomUUID()), LockMode.SHARED) { } }
     }
 }

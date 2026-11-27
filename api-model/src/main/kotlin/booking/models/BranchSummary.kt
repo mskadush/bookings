@@ -1,12 +1,7 @@
-@file:UseSerializers(UuidSerializer::class)
-
 package booking.models
 
-import booking.UuidSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
-import java.util.UUID
 
 /** A branch in the picker. */
 @Serializable
-class BranchSummary(val id: UUID, val name: String)
+class BranchSummary(val id: BranchId, val name: String)

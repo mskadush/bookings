@@ -1,19 +1,14 @@
-@file:UseSerializers(UuidSerializer::class)
-
 package booking.models
 
-import booking.UuidSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
-import java.util.UUID
 
 /** A booking as the API shows it. Times are UTC instants. */
 @Serializable
 class Booking(
-    val id: UUID,
-    val branchId: UUID,
-    val advisorId: UUID,
-    val typeId: UUID,
+    val id: BookingId,
+    val branchId: BranchId,
+    val advisorId: AdvisorId,
+    val typeId: AppointmentTypeId,
     val start: String,
     val end: String,
     val localDate: String,

@@ -1,11 +1,11 @@
 package booking.modules.booking.domain
 
+import booking.models.AdvisorId
 import booking.modules.booking.domain.models.AdvisorDay
 import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
 import java.time.Duration
 import java.time.Instant
-import java.util.UUID
 
 private const val STEP_MINUTES = 30L
 private val STEP: Duration = Duration.ofMinutes(STEP_MINUTES)
@@ -16,7 +16,7 @@ fun DayData.openSpan(): Span? = hours?.let {
 }
 
 /** Advisors free for the whole slot, in id order. */
-fun DayData.freeAdvisors(slot: Span): List<UUID> =
+fun DayData.freeAdvisors(slot: Span): List<AdvisorId> =
     if (closures.any { it.overlaps(slot) }) {
         emptyList()
     } else {

@@ -1,5 +1,6 @@
 package booking
 
+import booking.models.AdvisorId
 import booking.modules.booking.domain.freeStarts
 import booking.modules.booking.domain.models.AdvisorDay
 import booking.modules.booking.domain.models.DayData
@@ -21,8 +22,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private val LONDON = ZoneId.of("Europe/London")
-private val ONE = UUID.randomUUID()
-private val TWO = UUID.randomUUID()
+private val ONE = AdvisorId(UUID.randomUUID())
+private val TWO = AdvisorId(UUID.randomUUID())
 private val WINTER = LocalDate.of(2030, 1, 8)
 private val EARLY: Instant = Instant.parse("2030-01-01T00:00:00Z")
 private val HALF_HOUR = Duration.ofMinutes(30)
@@ -33,7 +34,7 @@ private fun t(h: Int, m: Int = 0): Instant = WINTER.atTime(h, m).atZone(LONDON).
 private fun span(from: Instant, to: Instant) = Span(from, to)
 
 private fun advisor(
-    id: UUID = ONE,
+    id: AdvisorId = ONE,
     shift: Span = span(t(9), t(17)),
     leave: List<Span> = emptyList(),
     booked: List<Span> = emptyList(),
