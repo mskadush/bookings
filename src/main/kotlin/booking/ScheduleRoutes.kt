@@ -1,7 +1,15 @@
-@file:UseSerializers(UuidSerializer::class)
-
 package booking
 
+import booking.models.ActiveBody
+import booking.models.AdvisorView
+import booking.models.ClosureView
+import booking.models.Hours
+import booking.models.HoursBody
+import booking.models.IdBody
+import booking.models.ShiftKind
+import booking.models.ShiftView
+import booking.models.Span
+import booking.models.SpanBody
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
@@ -12,8 +20,6 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.UseSerializers
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -26,39 +32,11 @@ import java.time.Instant
 import java.time.LocalTime
 import java.util.UUID
 
-/** Opening hours of one weekday, as local `HH:mm`. */
-@Serializable
-class HoursBody(val open: String, val close: String)
-
-/** A closure, shift or leave. [kind] is read only for shifts. */
-@Serializable
-class SpanBody(val from: String, val to: String, val reason: String = "", val kind: String = "SHIFT")
-
-/** The advisor's on/off switch. */
-@Serializable
-class ActiveBody(val active: Boolean)
-
-/** The id of a created row. */
-@Serializable
-class IdBody(val id: UUID)
-
 private suspend fun <T> ApplicationCall.write(db: Db, clock: Clock, block: BranchTx.() -> T): T {
     val branchId = uuid("id")
     staffFor(db, clock, branchId, manager = true)
     return blocking { db.inBranchTx(branchId, LockMode.EXCLUSIVE, block) }
 }
-
-/** A closure as the schedule screen lists it. Times are UTC instants. */
-@Serializable
-class ClosureView(val id: UUID, val from: String, val to: String, val reason: String)
-
-/** An advisor of the branch. [name] is the staff subject: the schema keeps no display name. */
-@Serializable
-class AdvisorView(val id: UUID, val name: String, val active: Boolean, val skills: List<UUID>)
-
-/** A shift or leave of one advisor. [kind] is SHIFT or LEAVE. */
-@Serializable
-class ShiftView(val id: UUID, val kind: String, val from: String, val to: String)
 
 private suspend fun <T> ApplicationCall.manage(db: Db, clock: Clock, block: JdbcTransaction.(UUID) -> T): T {
     val branchId = uuid("id")

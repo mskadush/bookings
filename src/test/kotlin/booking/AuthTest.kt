@@ -1,5 +1,6 @@
 package booking
 
+import booking.models.ConfirmRequest
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.sun.net.httpserver.HttpServer

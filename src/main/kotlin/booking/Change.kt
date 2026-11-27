@@ -1,9 +1,13 @@
 package booking
 
+import booking.models.Actor
+import booking.models.BookingView
+import booking.models.Row
+import booking.models.Span
+import booking.models.Target
 import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.core.JoinType
-import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -13,7 +17,6 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
 import java.util.UUID
 
 private const val NEARBY = 5
@@ -24,28 +27,6 @@ internal val BOOKING_ROWS = Bookings.join(AppointmentTypes, JoinType.INNER, Book
 
 // Locks only the booking row, not the type or the customer.
 internal val LOCK_BOOKING = ForUpdateOption.PostgreSQL.ForUpdate(null, Bookings)
-
-/** Who changed a booking: the audit label, and for a customer the subject that must own it. */
-class Actor(val label: String, val customerSubject: String? = null) {
-    companion object {
-        val SYSTEM = Actor("system")
-    }
-}
-
-/** Where a booking goes: a time and its branch-local date. */
-internal class Target(val slot: Span, val day: LocalDate)
-
-/** A booking row read under its lock. */
-internal class Row(val view: BookingView, val slot: Span, val day: LocalDate, val skillId: UUID, val subject: String) {
-    /** Matches this row only while its version is still the one read. */
-    fun versionIs(): Op<Boolean> = (Bookings.id eq view.id) and (Bookings.version eq view.version)
-
-    /** The booking after a move: one version up. */
-    fun moved(advisorId: UUID, to: Target) = BookingView(
-        view.id, view.branchId, advisorId, view.typeId, "${to.slot.start}", "${to.slot.end}", "${to.day}",
-        view.status, view.version + 1,
-    )
-}
 
 internal fun ResultRow.row() = Row(
     booking(), this[Bookings.period], this[Bookings.localDate], this[AppointmentTypes.skillId],

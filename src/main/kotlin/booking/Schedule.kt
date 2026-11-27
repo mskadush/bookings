@@ -1,5 +1,8 @@
 package booking
 
+import booking.models.Hours
+import booking.models.ShiftKind
+import booking.models.Span
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere

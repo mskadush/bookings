@@ -1,5 +1,9 @@
 package booking
 
+import booking.models.Actor
+import booking.models.RescheduleBody
+import booking.models.StatusBody
+import booking.models.VersionBody
 import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.server.application.ApplicationCall
@@ -10,7 +14,6 @@ import io.ktor.server.response.respondTextWriter
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
-import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -19,18 +22,6 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
-
-/** The version the client read. */
-@Serializable
-class VersionBody(val version: Int)
-
-/** A new start time for a booking. */
-@Serializable
-class RescheduleBody(val version: Int, val start: String)
-
-/** COMPLETED or NO_SHOW. */
-@Serializable
-class StatusBody(val version: Int, val status: String)
 
 /** The customer's own bookings: cancel and reschedule, each with the version read. */
 fun Route.customerChangeRoutes(db: Db, clock: Clock) {

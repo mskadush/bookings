@@ -1,5 +1,10 @@
 package booking
 
+import booking.models.Actor
+import booking.models.DayData
+import booking.models.Row
+import booking.models.Span
+import booking.models.Target
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq

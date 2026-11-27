@@ -1,5 +1,8 @@
 package booking
 
+import booking.models.Actor
+import booking.models.Caller
+import booking.models.ConfirmRequest
 import io.ktor.http.HttpStatusCode
 import java.time.Clock
 import java.time.ZoneOffset
