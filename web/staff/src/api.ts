@@ -31,3 +31,19 @@ export async function me(): Promise<Assignment[]> {
   if (!r.ok) throw new Error(`me: ${r.status}`)
   return r.json()
 }
+
+/** Manager schedule writes. The API has no list route, so ids come from the create responses. */
+async function send(method: string, path: string, body?: unknown): Promise<{ id: number } | null> {
+  const r = await fetch(`${API}/staff/branches/${path}`, {
+    method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`)
+  return r.status === 201 ? r.json() : null
+}
+export const addClosure = (branch: number, from: string, to: string, reason: string) =>
+  send('POST', `${branch}/closures`, { from, to, reason }).then((r) => r!.id)
+export const removeClosure = (branch: number, id: number) => send('DELETE', `${branch}/closures/${id}`)
+export const addLeave = (branch: number, advisor: number, from: string, to: string) =>
+  send('POST', `${branch}/advisors/${advisor}/shifts`, { from, to, kind: 'LEAVE' }).then((r) => r!.id)
+export const removeLeave = (branch: number, advisor: number, id: number) =>
+  send('DELETE', `${branch}/advisors/${advisor}/shifts/${id}`)

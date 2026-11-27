@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { act, calendar, me, type Assignment, type Booking } from './api'
 import { finishLogin, login, logout, token } from './auth'
 import { API } from './env'
+import Schedule from './Schedule.vue'
 import { stream } from './stream'
 
 const authed = ref(false)
@@ -12,6 +13,7 @@ const msg = ref('')
 const ac = new AbortController()
 const branches = ref<Assignment[]>([])
 const branch = ref(0)
+const role = ref('')
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { timeStyle: 'short' })
 
@@ -32,8 +34,10 @@ async function run(b: Booking, what: Parameters<typeof act>[1]) {
   }
   await refetch()
 }
-async function start(id: number) {
+async function start(a: Assignment) {
+  const id = a.branchId
   branch.value = id
+  role.value = a.role
   await refetch()
   // The stream refetches on connect, on every event (RESYNC included) and after each reconnect.
   stream(`${API}/staff/branches/${id}/events`, token()!, refetch, ac.signal)
@@ -49,7 +53,7 @@ onMounted(async () => {
   if (!authed.value) return
   try {
     branches.value = await me()
-    if (branches.value.length === 1) await start(branches.value[0].branchId)
+    if (branches.value.length === 1) await start(branches.value[0])
   } catch (e) {
     msg.value = String(e)
   }
@@ -65,7 +69,7 @@ onUnmounted(() => ac.abort())
   </template>
   <p v-else-if="!branches.length">No branch assigned.</p>
   <template v-else-if="!branch">
-    <button v-for="a in branches" :key="a.branchId" @click="start(a.branchId)">Branch {{ a.branchId }} ({{ a.role }})</button>
+    <button v-for="a in branches" :key="a.branchId" @click="start(a)">Branch {{ a.branchId }} ({{ a.role }})</button>
   </template>
   <ul v-else>
     <li v-for="b in rows" :key="b.id">
@@ -78,4 +82,5 @@ onUnmounted(() => ac.abort())
     </li>
     <li v-if="!rows.length">No bookings.</li>
   </ul>
+  <Schedule v-if="authed && branch && role === 'manager'" :branch="branch" @changed="refetch" />
 </template>

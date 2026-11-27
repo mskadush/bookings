@@ -17,4 +17,12 @@ for _ in $(seq 30); do
   [ "$n" -ge 1 ] && break; sleep 2
 done
 [ "${n:-0}" -ge 1 ] || fail "no booking-api trace in Tempo"
-pass "smoke: healthy, 201, one email, trace in Tempo"
+cl=$(curl -sf http://127.0.0.1:8008/cluster || curl -sf http://127.0.0.1:8009/cluster) || fail "Patroni /cluster unreachable"
+printf '%s' "$cl" | grep -q '"role": *"leader"' || fail "Patroni has no leader"
+printf '%s' "$cl" | grep -q '"role": *"sync_standby"' || fail "Patroni has no sync standby"
+for _ in $(seq 30); do
+  n=$(curl -sfG "http://127.0.0.1:3100/loki/api/v1/query_range" --data-urlencode 'query={service_name=~"booking-.*"}' --data-urlencode 'limit=1' | grep -c '"values":\[\[' || true)
+  [ "$n" -ge 1 ] && break; sleep 2
+done
+[ "${n:-0}" -ge 1 ] || fail "no booking log line in Loki"
+pass "smoke: healthy, 201, one email, trace in Tempo, Patroni leader + sync standby, log in Loki"
