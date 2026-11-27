@@ -62,33 +62,55 @@ fun appointmentType(id: UUID): AppointmentType =
 
 /** Reads the inputs of one branch, skill and local day. Runs inside a transaction. */
 fun loadDay(branchId: UUID, skillId: UUID, branch: BranchInfo, day: LocalDate): DayData {
-    val window = Span(day.atStartOfDay(branch.zone).toInstant(), day.plusDays(1).atStartOfDay(branch.zone).toInstant())
+    // The local day as a UTC span: midnight to midnight in the branch's zone (23 or 25 hours on clock-change days).
+    val dayStart = day.atStartOfDay(branch.zone).toInstant()
+    val dayEnd = day.plusDays(1).atStartOfDay(branch.zone).toInstant()
+    val window = Span(dayStart, dayEnd)
+
+    // Opening hours for this weekday; null means the branch is shut all day.
     val hours = OpeningHours.selectAll()
         .where { (OpeningHours.branchId eq branchId) and (OpeningHours.dayOfWeek eq day.dayOfWeek.value) }
-        .firstOrNull()?.let { Hours(it[OpeningHours.openTime], it[OpeningHours.closeTime]) }
+        .firstOrNull()
+        ?.let { Hours(it[OpeningHours.openTime], it[OpeningHours.closeTime]) }
+
+    // Closures that touch any part of the day.
     val closures = Closures.select(Closures.period)
         .where { (Closures.branchId eq branchId) and (Closures.period overlaps window) }
         .map { it[Closures.period] }
+
+    // Who can take this appointment: active advisors at the branch who hold the skill. Reused below as the filter.
     val skilled = (Advisors.branchId eq branchId) and (Advisors.active eq true) and (AdvisorSkills.skillId eq skillId)
+
+    // Their ids. The order decides which free advisor gets a booking.
     val ids = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
-        .select(Advisors.id).where { skilled }.orderBy(Advisors.id).map { it[Advisors.id] }
+        .select(Advisors.id)
+        .where { skilled }
+        .orderBy(Advisors.id)
+        .map { it[Advisors.id] }
+
+    // Their shifts and leave that overlap the day.
     val shifts = AdvisorShifts.withSkilledAdvisor(AdvisorShifts.advisorId)
         .select(AdvisorShifts.advisorId, AdvisorShifts.kind, AdvisorShifts.period)
         .where { skilled and (AdvisorShifts.period overlaps window) }
         .map { ShiftRow(it[AdvisorShifts.advisorId], it[AdvisorShifts.kind], it[AdvisorShifts.period]) }
+
+    // Their live bookings that overlap the day (cancelled ones free the time).
     val booked = Bookings.withSkilledAdvisor(Bookings.advisorId)
         .select(Bookings.advisorId, Bookings.period)
         .where { skilled and (Bookings.status neq "CANCELLED") and (Bookings.period overlaps window) }
         .map { it[Bookings.advisorId] to it[Bookings.period] }
+
+    // One AdvisorDay per advisor: the rows above split into shifts, leave and bookings.
     val advisors = ids.map { id ->
         val mine = shifts.filter { it.advisorId == id }
         AdvisorDay(
-            id,
-            mine.filter { it.kind == "SHIFT" }.map { it.span },
-            mine.filter { it.kind == "LEAVE" }.map { it.span },
-            booked.filter { it.first == id }.map { it.second },
+            id = id,
+            shifts = mine.filter { it.kind == "SHIFT" }.map { it.span },
+            leave = mine.filter { it.kind == "LEAVE" }.map { it.span },
+            booked = booked.filter { it.first == id }.map { it.second },
         )
     }
+
     return DayData(branch.zone, day, branch.rules, hours, closures, advisors)
 }
 
