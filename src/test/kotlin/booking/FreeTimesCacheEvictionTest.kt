@@ -25,21 +25,26 @@ class FreeTimesCacheEvictionTest {
         loads = 0
     }
 
-    private fun load() = cache.day(f.branchId, 1, DAY) {
+    private fun load(day: LocalDate = DAY) = cache.day(f.branchId, 1, day) {
         loads++
-        DayData(ZoneId.of("UTC"), DAY, Rules(30, Duration.ZERO), null, emptyList(), emptyList())
+        DayData(ZoneId.of("UTC"), day, Rules(30, Duration.ZERO), null, emptyList(), emptyList())
     }
 
     @Test
     fun `a commit evicts locally at once, a rollback does not`() {
+        val other = DAY.plusDays(1)
         db.onBranchCommit.add(cache::evict)
         load()
-        runCatching { db.inBranchTx(f.branchId, LockMode.SHARED) { error("boom") } }
+        load(other)
+        runCatching { db.inBranchTx(f.branchId, LockMode.SHARED) { touchedDays.add(DAY); error("boom") } }
         load()
-        assertEquals(1, loads)
-        db.inBranchTx(f.branchId, LockMode.SHARED) { }
-        load()
+        load(other)
         assertEquals(2, loads)
+        db.inBranchTx(f.branchId, LockMode.SHARED) { touchedDays.add(DAY) }
+        load(other)
+        assertEquals(2, loads)
+        load()
+        assertEquals(3, loads)
     }
 
     @Test
