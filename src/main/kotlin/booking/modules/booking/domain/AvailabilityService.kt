@@ -1,0 +1,36 @@
+package booking.modules.booking.domain
+
+import booking.models.AppointmentType
+import booking.models.AppointmentTypeId
+import booking.models.BranchId
+import booking.models.BranchSummary
+import booking.models.SkillId
+import booking.modules.booking.domain.models.FreeDay
+import booking.modules.booking.outbound.persistence.appointmentType
+import booking.modules.booking.outbound.persistence.appointmentTypes
+import booking.modules.booking.outbound.persistence.branchInfo
+import booking.modules.booking.outbound.persistence.branchesWithSkill
+import booking.modules.booking.outbound.persistence.loadDay
+import booking.modules.booking.outbound.persistence.reading
+import booking.platform.infrastructure.persistence.Db
+import java.time.Clock
+import java.time.Duration
+import java.time.LocalDate
+
+/** What a customer can pick from: services, branches that offer one, and the free times of a day. */
+class AvailabilityService(private val db: Db, private val clock: Clock) {
+    /** Every appointment type, by name. */
+    suspend fun types(): List<AppointmentType> = db.reading { appointmentTypes() }
+
+    /** One page (from 0) of the branches with an active advisor who holds [skill]. */
+    suspend fun branches(skill: SkillId, page: Long): List<BranchSummary> =
+        db.reading { branchesWithSkill(skill, page) }
+
+    /** The free start times of [typeId] at [branchId] on [day], in the branch's zone. */
+    suspend fun freeTimes(branchId: BranchId, typeId: AppointmentTypeId, day: LocalDate): FreeDay = db.reading {
+        val type = appointmentType(typeId)
+        val branch = branchInfo(branchId)
+        val data = loadDay(branchId, type.skillId, branch, day)
+        FreeDay(branch.zone, data.freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), clock.instant()))
+    }
+}

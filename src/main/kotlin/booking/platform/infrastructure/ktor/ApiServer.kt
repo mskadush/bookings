@@ -1,10 +1,14 @@
 package booking.platform.infrastructure.ktor
 
 import booking.modules.booking.domain.AdvisorService
+import booking.modules.booking.domain.AvailabilityService
 import booking.modules.booking.domain.BookingChangeService
 import booking.modules.booking.domain.BookingConfirmService
+import booking.modules.booking.domain.BranchEventsService
+import booking.modules.booking.domain.CalendarService
 import booking.modules.booking.domain.ReassignService
 import booking.modules.booking.domain.ScheduleService
+import booking.modules.booking.domain.StaffAccessService
 import booking.modules.booking.inbound.http.confirmRoute
 import booking.modules.booking.inbound.http.customerChangeRoutes
 import booking.modules.booking.inbound.http.pickerRoutes
@@ -59,17 +63,21 @@ fun Application.module(db: Db, clock: Clock, customerAuth: AuthSetup, staffAuth:
     val changes = BookingChangeService(db, lock, clock, publisher)
     val schedule = ScheduleService(db, lock, reassign)
     val advisors = AdvisorService(db, lock, reassign)
+    val availability = AvailabilityService(db, clock)
+    val access = StaffAccessService(db, clock)
+    val calendar = CalendarService(db, clock)
+    val branchEvents = BranchEventsService(events)
     routing {
         get("/healthz") { call.respondText("ok") }
         authenticate("customer") {
-            pickerRoutes(db, clock)
+            pickerRoutes(availability)
             confirmRoute(confirm)
             customerChangeRoutes(changes)
         }
         authenticate("staff") {
-            staffMeRoute(db, clock)
-            scheduleRoutes(db, clock, schedule, advisors)
-            staffBookingRoutes(db, clock, events, changes)
+            staffMeRoute(access)
+            scheduleRoutes(access, schedule, advisors)
+            staffBookingRoutes(access, calendar, branchEvents, changes)
         }
     }
 }

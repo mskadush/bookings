@@ -1,7 +1,7 @@
 package booking
 
-import booking.modules.booking.domain.MailConfig
-import booking.modules.booking.domain.OutboxWorker
+import booking.modules.booking.domain.MailDeliveryService
+import booking.modules.booking.outbound.mail.SendGridClient
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeEach
@@ -45,7 +45,7 @@ class OutboxTest {
     private val db = TestDb.create()
     private val f = Fixture(db)
     private val fake = FakeSendGrid()
-    private val mail = MailConfig(fake.url, "test-key", "bank@example.com")
+    private val mail = SendGridClient(fake.url, "test-key", "bank@example.com")
     private val bookingId = f.book(f.customer(), f.advisorId, f.at(TUESDAY, 10), f.at(TUESDAY, 10, 30))
 
     @AfterAll
@@ -70,12 +70,12 @@ class OutboxTest {
     @Test
     fun `a row is sent to SendGrid v3 with the key, then marked sent`() {
         rows(1, "ADVISOR_CHANGED")
-        assertEquals(1, OutboxWorker(db, mail).runOnce())
+        assertEquals(1, MailDeliveryService(db, mail).runOnce())
         val (auth, body) = fake.requests.single()
         assertEquals("Bearer test-key", auth)
         assertTrue("c@example.com" in body && "bank@example.com" in body && "Your advisor changed" in body, body)
         assertEquals(0, unsent())
-        assertEquals(0, OutboxWorker(db, mail).runOnce())
+        assertEquals(0, MailDeliveryService(db, mail).runOnce())
         assertEquals(1, fake.requests.size)
     }
 
@@ -83,7 +83,7 @@ class OutboxTest {
     fun `a 5xx leaves the row unsent, backs off, and a later success sends it`() {
         rows(1)
         fake.status = 500
-        val worker = OutboxWorker(db, mail)
+        val worker = MailDeliveryService(db, mail)
         assertEquals(1, worker.runOnce())
         assertEquals(1, unsent())
         assertEquals(1, db.count("SELECT attempts FROM outbox"))
@@ -103,7 +103,7 @@ class OutboxTest {
         val pool = Executors.newFixedThreadPool(2)
         val done = (1..2).map {
             pool.submit {
-                val worker = OutboxWorker(db, mail)
+                val worker = MailDeliveryService(db, mail)
                 while (worker.runOnce() > 0) Unit
             }
         }
@@ -119,11 +119,11 @@ class OutboxTest {
         val dead = db.ds.connection
         dead.autoCommit = false
         dead.query("SELECT id FROM outbox WHERE sent_at IS NULL FOR UPDATE") { it.getObject(1, UUID::class.java) }
-        assertEquals(0, OutboxWorker(db, mail).runOnce())
+        assertEquals(0, MailDeliveryService(db, mail).runOnce())
         assertEquals(0, fake.requests.size)
         dead.rollback()
         dead.close()
-        assertEquals(1, OutboxWorker(db, mail).runOnce())
+        assertEquals(1, MailDeliveryService(db, mail).runOnce())
         assertEquals(1, fake.requests.size)
     }
 
@@ -132,7 +132,7 @@ class OutboxTest {
         rows(3)
         db.exec("UPDATE outbox SET sent_at = now() - interval '31 days' WHERE version = 1")
         db.exec("UPDATE outbox SET sent_at = now() - interval '1 day' WHERE version = 2")
-        assertEquals(1, OutboxWorker(db, mail).prune())
+        assertEquals(1, MailDeliveryService(db, mail).prune())
         assertEquals(2, db.count("SELECT count(*) FROM outbox"))
         assertEquals(1, unsent())
     }

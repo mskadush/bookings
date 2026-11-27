@@ -20,10 +20,6 @@ class ArchTest {
         "\\b(OpeningHours|Closures|AdvisorShifts|AdvisorSkills|Advisors)\\." +
             "(insert|insertIgnore|upsert|update|deleteWhere)\\b",
     )
-    private val services = setOf(
-        "ReassignService.kt", "ScheduleService.kt", "AdvisorService.kt", "BookingConfirmService.kt",
-        "BookingChangeService.kt",
-    )
     private val outboxWrite = Regex("\\b(Outbox|Audit)\\.insert\\b")
     private val builds = Regex("(?<![A-Za-z])BranchTx\\(")
     private val branchLock = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.forUpdate")
@@ -55,8 +51,10 @@ class ArchTest {
     }
 
     @Test
-    fun `reassign and schedule services import no Exposed`() {
-        for (file in sources.filter { it.name in services }) {
+    fun `no file in domain imports Exposed`() {
+        val domain = sources.filter { "/domain/" in it.path }
+        assertTrue(domain.size > 1)
+        for (file in domain) {
             assertTrue("org.jetbrains.exposed" !in file.readText(), "${file.name} imports Exposed")
         }
     }

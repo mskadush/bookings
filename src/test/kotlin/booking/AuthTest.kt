@@ -36,6 +36,7 @@ import java.util.Date
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private const val KEY_BITS = 2048
 private const val HOUR_MILLIS = 3_600_000L
@@ -151,6 +152,17 @@ class AuthTest {
         assign("future", f.branchId, "staff", from = "2030-01-02", to = "2031-01-01")
         assertEquals(HttpStatusCode.Forbidden, cancel(staffIdp.token("expired")).status)
         assertEquals(HttpStatusCode.Forbidden, cancel(staffIdp.token("future")).status)
+    }
+
+    @Test
+    fun `staff with no assignment get 409 booking_not_found on an unknown booking, before the branch check`() = app {
+        val unknown = client.post("/staff/bookings/${UUID.randomUUID()}/cancel") {
+            header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("nobody")}")
+            contentType(ContentType.Application.Json)
+            setBody("""{"version":1}""")
+        }
+        assertEquals(HttpStatusCode.Conflict, unknown.status)
+        assertTrue("booking_not_found" in unknown.bodyAsText())
     }
 
     @Test

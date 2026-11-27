@@ -55,5 +55,8 @@ class BranchLock(private val db: Db) {
 /** Runs blocking JDBC off the Netty event loop. */
 suspend fun <T> blocking(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
+/** Runs [block] in one transaction on the calling thread, for workers that are not on the event loop. */
+fun <T> Db.inTx(block: ReadTx.() -> T): T = tx { ReadTx().block() }
+
 /** Reads off the event loop. */
-suspend fun <T> Db.reading(block: ReadTx.() -> T): T = blocking { tx { ReadTx().block() } }
+suspend fun <T> Db.reading(block: ReadTx.() -> T): T = blocking { inTx(block) }

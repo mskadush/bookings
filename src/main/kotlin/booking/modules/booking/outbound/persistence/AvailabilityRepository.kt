@@ -41,7 +41,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 
-internal const val PAGE_SIZE = 10
+private const val PAGE_SIZE = 10
 
 private class ShiftRow(val advisorId: AdvisorId, val kind: String, val span: Span)
 
@@ -67,6 +67,10 @@ fun ReadTx.branchInfo(branchId: BranchId): BranchInfo =
             val lead = Duration.ofMinutes(it[Banks.minLeadMinutes].toLong())
             BranchInfo(ZoneId.of(it[Branches.timeZone]), Rules(it[Banks.bookingWindowDays], lead))
         } ?: throw notFound("branch")
+
+/** All appointment types by name. */
+fun ReadTx.appointmentTypes(): List<AppointmentType> =
+    AppointmentTypes.selectAll().orderBy(AppointmentTypes.name).map { it.type() }
 
 /** The appointment type, or 422. Runs inside a transaction. */
 fun ReadTx.appointmentType(id: AppointmentTypeId): AppointmentType =
@@ -128,8 +132,8 @@ fun ReadTx.loadDay(branchId: BranchId, skillId: SkillId, branch: BranchInfo, day
     return DayData(branch.zone, day, branch.rules, hours, closures, advisors)
 }
 
-// Branches with at least one active advisor who holds the skill, a page at a time.
-internal fun ReadTx.branchesWithSkill(skillId: SkillId, offset: Long): List<BranchSummary> {
+// Branches with at least one active advisor who holds the skill, a page (from 0) at a time.
+fun ReadTx.branchesWithSkill(skillId: SkillId, page: Long): List<BranchSummary> {
     val staffed = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
         .select(Advisors.id)
         .where {
@@ -137,6 +141,6 @@ internal fun ReadTx.branchesWithSkill(skillId: SkillId, offset: Long): List<Bran
                 (AdvisorSkills.skillId eq skillId.value)
         }
     return Branches.selectAll().where { exists(staffed) }
-        .orderBy(Branches.name to SortOrder.ASC, Branches.id to SortOrder.ASC).limit(PAGE_SIZE).offset(offset)
+        .orderBy(Branches.name to SortOrder.ASC, Branches.id to SortOrder.ASC).limit(PAGE_SIZE).offset(page * PAGE_SIZE)
         .map { BranchSummary(BranchId(it[Branches.id]), it[Branches.name]) }
 }
