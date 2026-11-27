@@ -53,7 +53,7 @@ class RoutesTest {
     }
 
     private fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
-        application { module(db, CLOCK, customerAuth, staffAuth) }
+        application { module(testRoot(db, customerAuth = customerAuth, staffAuth = staffAuth)) }
         block()
     }
 

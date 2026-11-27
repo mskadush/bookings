@@ -49,7 +49,7 @@ class SseTest {
 
     @Test
     fun `an event arrives only after commit and none on rollback`() = runBlocking<Unit> {
-        BranchNotificationSource(db.cfg).ready().use { events ->
+        testRoot(db).booking.branchNotifications.ready().use { events ->
             val flow = events.events(f.branchId)
             val rolledBack = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
                 withTimeoutOrNull(QUIET) { flow.first { "-7" in it } }
@@ -84,8 +84,8 @@ class SseTest {
 
     @Test
     fun `two Ktor instances both deliver a confirm`() = runBlocking<Unit> {
-        BranchNotificationSource(db.cfg).ready().use { one ->
-            BranchNotificationSource(db.cfg).ready().use { two ->
+        testRoot(db).booking.branchNotifications.ready().use { one ->
+            testRoot(db).booking.branchNotifications.ready().use { two ->
                 val a = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
                     withTimeout(WAIT) { one.events(f.branchId).first { "CONFIRMED" in it } }
                 }
@@ -114,9 +114,11 @@ class SseTest {
             .withArrayClaim("roles", arrayOf("staff")).sign(alg)
         val server = embeddedServer(Netty, port = 0) {
             module(
-                db, CLOCK,
-                { verifier(JWT.require(alg).withIssuer("customer").build()) },
-                { verifier(JWT.require(alg).withIssuer("staff").build()) },
+                testRoot(
+                    db,
+                    customerAuth = { verifier(JWT.require(alg).withIssuer("customer").build()) },
+                    staffAuth = { verifier(JWT.require(alg).withIssuer("staff").build()) },
+                ),
             )
         }.start(wait = false)
         val http = HttpClient.newHttpClient()

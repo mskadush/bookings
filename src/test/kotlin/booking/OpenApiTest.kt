@@ -27,7 +27,7 @@ class OpenApiTest {
 
     @Test
     fun `every route is described under its own operationId`() = testApplication {
-        application { module(db, CLOCK, auth, auth) }
+        application { module(testRoot(db, customerAuth = auth, staffAuth = auth)) }
         val res = client.get("/openapi.json")
         assertEquals(HttpStatusCode.OK, res.status)
         val paths = Json.parseToJsonElement(res.bodyAsText()).jsonObject["paths"]!!.jsonObject

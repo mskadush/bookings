@@ -65,4 +65,18 @@ class ArchTest {
             assertTrue(!outboxWrite.containsMatchIn(file.readText()), "${file.name} writes the outbox or audit")
         }
     }
+
+    @Test
+    fun `collaborators are constructed only in the wiring files`() {
+        val suffixes = "Service|Repository|Client|Publisher|Boot|Listener|Policies"
+        val names = "BranchLock|BranchNotificationSource|[A-Z]\\w*($suffixes)"
+        val ctor = Regex("""\b($names)\(""")
+        val declaration = Regex("""^\s*(\*|//|import )|\b(class|fun|object|interface) """)
+        val wiring = sources.filter { !it.name.endsWith("Wiring.kt") && it.name != "CompositionRoot.kt" }
+        for (file in wiring) {
+            file.readLines().filter { !declaration.containsMatchIn(it) }.forEach {
+                assertTrue(!ctor.containsMatchIn(it), "${file.name} constructs a collaborator: ${it.trim()}")
+            }
+        }
+    }
 }

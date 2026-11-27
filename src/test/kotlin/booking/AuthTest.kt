@@ -109,8 +109,11 @@ class AuthTest {
     private fun app(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         application {
             module(
-                db, CLOCK,
-                jwks(customerIdp.name, "$base/customer", AUDIENCE), jwks(staffIdp.name, "$base/staff", AUDIENCE),
+                testRoot(
+                    db,
+                    customerAuth = jwks(customerIdp.name, "$base/customer", AUDIENCE),
+                    staffAuth = jwks(staffIdp.name, "$base/staff", AUDIENCE),
+                ),
             )
         }
         block()

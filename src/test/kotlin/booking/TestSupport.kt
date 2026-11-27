@@ -10,11 +10,7 @@ import booking.models.EntityId
 import booking.models.ShiftId
 import booking.models.SkillId
 import booking.models.Booking
-import booking.modules.booking.domain.BookingChangeService
-import booking.modules.booking.domain.BookingConfirmService
 import booking.modules.booking.inbound.http.models.ConfirmRequest
-import booking.modules.booking.outbound.events.BookingEventPublisher
-import booking.modules.booking.outbound.persistence.BranchLock
 import kotlinx.coroutines.runBlocking
 import booking.platform.infrastructure.auth.CUSTOMER
 import booking.platform.infrastructure.auth.ORG_ID
@@ -24,7 +20,13 @@ import za.skadush.framework.context.Principal
 import za.skadush.framework.context.RequestContext
 import booking.modules.booking.outbound.persistence.booking
 import booking.modules.booking.outbound.persistence.type
+import booking.platform.infrastructure.auth.AuthSetup
+import booking.platform.infrastructure.config.AppConfig
 import booking.platform.infrastructure.config.DbConfig
+import booking.platform.infrastructure.config.IssuerConfig
+import booking.platform.infrastructure.config.MailFromConfig
+import booking.platform.infrastructure.config.SendGridConfig
+import booking.platform.infrastructure.config.TokenConfig
 import booking.platform.infrastructure.persistence.Db
 import booking.platform.infrastructure.persistence.columns.tstzrange
 import booking.platform.infrastructure.persistence.connect
@@ -209,25 +211,40 @@ fun staff(subject: String = "s") = RequestContext(
     caller = Principal(subject, STAFF),
 )
 
-// The services the app wires, built over this pool; tests call them from plain threads.
-private class Services(db: Db, clock: Clock) {
-    val publisher = BookingEventPublisher()
-    val lock = BranchLock(db)
-    val confirm = BookingConfirmService(lock, clock, publisher)
-    val change = BookingChangeService(db, lock, clock, publisher)
-}
+/** A config for roots built over a test pool; the mail provider is [sendgridUrl], the issuers are never contacted. */
+fun testConfig(db: Db, sendgridUrl: String = "http://127.0.0.1:1") = AppConfig(
+    port = 0,
+    db = db.cfg,
+    token = TokenConfig("booking"),
+    customer = IssuerConfig("customer", "http://127.0.0.1:1/customer"),
+    staff = IssuerConfig("staff", "http://127.0.0.1:1/staff"),
+    sendgrid = SendGridConfig(sendgridUrl, "test-key"),
+    mail = MailFromConfig("bank@example.com"),
+)
+
+/** The app's wiring over the test pool, a fixed clock and the given token providers. */
+fun testRoot(
+    db: Db,
+    clock: Clock = CLOCK,
+    customerAuth: AuthSetup? = null,
+    staffAuth: AuthSetup? = null,
+    sendgridUrl: String = "http://127.0.0.1:1",
+) = CompositionRoot(
+    testConfig(db, sendgridUrl),
+    WiringOverrides(db = { db }, clock = clock, customerAuth = customerAuth, staffAuth = staffAuth),
+)
 
 fun Db.confirm(clock: Clock, who: TestCaller, req: ConfirmRequest): Booking =
-    runBlocking { Services(this@confirm, clock).confirm.confirm(who.ctx, who.email, req) }
+    runBlocking { testRoot(this@confirm, clock).booking.confirm.confirm(who.ctx, who.email, req) }
 
 fun Db.cancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
-    runBlocking { Services(this@cancel, CLOCK).change.cancel(ctx, id, version) }
+    runBlocking { testRoot(this@cancel).booking.changes.cancel(ctx, id, version) }
 
 fun Db.finish(ctx: RequestContext, clock: Clock, id: BookingId, version: Int, status: String): Booking =
-    runBlocking { Services(this@finish, clock).change.finish(ctx, id, version, status) }
+    runBlocking { testRoot(this@finish, clock).booking.changes.finish(ctx, id, version, status) }
 
 fun Db.reschedule(ctx: RequestContext, clock: Clock, id: BookingId, version: Int, start: Instant): Booking =
-    runBlocking { Services(this@reschedule, clock).change.reschedule(ctx, id, version, start) }
+    runBlocking { testRoot(this@reschedule, clock).booking.changes.reschedule(ctx, id, version, start) }
 
 /** Closes the connection pools of a test class when it ends, so the suite stays under max_connections. */
 class ClosePools : org.junit.jupiter.api.extension.AfterAllCallback {
