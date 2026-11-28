@@ -1,0 +1,35 @@
+# Plan 007: Review feedback on the finist architecture
+
+**Created**: 2026-11-28
+**Status**: in progress on `experiment/tier-1-finist` (base 7528181, the `TODO: MS` comments). The branch never lands.
+
+## Alignment
+
+**Goal:** Apply the owner's review comments (`grep -rn "TODO: MS" src`) so the code follows the rules behind them:
+no rbac vocabulary, messages written at the throw site, one migration tool, paging on every list, the authorizer at
+every service entry, endpoints defined once, validated domain models, workers without polling loops.
+
+Wire codes, statuses and paths do not change. Each theme is one commit; each batch is gated before the next starts.
+
+## Checklist
+
+### Batch A
+- [ ] T10 Flyway (`flyway-core`, `flyway-database-postgresql`) replaces `Migrate.kt` and advisory lock 727274; MigrationsTest reads Flyway's history, file count still derived
+- [ ] T4 `PermissionSet` value class; `role` becomes permission set in code and schema (`authz_permission_set_grant`, `staff_assignment.permission_set`, seed id `2026-11-27-initial-permission-sets`); `roles` mapped only in `Jwt.kt`; Konsist bans `role`/`roles` elsewhere
+- [ ] T1 `ModulithException` written in full at each throw site; `conflict`, `notFound`, `refusal`, `BookingErrors` deleted; Konsist: `message =` is a literal used once
+- [ ] T5 no `internal` modifiers; Konsist: `BranchTx(` and `ReadTx(` constructed only in `BranchLock.kt`
+- [ ] T12 domain models `@Serializable` with field constraints and `requireValidDomain` in `init`; Konsist rule
+- [ ] Failover: JDBC URL `connectTimeout=2&socketTimeout=10&hostRecheckSeconds=2`; `scripts/failover.sh` kill-node mode with timestamps and Patroni logs
+
+### Batch B
+- [ ] T3 paging in the query for the seven list endpoints; keyset batches of 200 in reconcile; Konsist on `List` repository functions
+- [ ] T2 `access.ensure(ctx, Operations.X, branchId)` at the entry of every public service function; `managed()` and route-level staff policy removed
+- [ ] T7 `Endpoint<In, Out>` per operation and a generic `RestMount` adapter; paths, statuses and OpenAPI paths unchanged; blank lines between logical steps
+
+### Batch C
+- [ ] T9 seed moves to `authz-seed.conf` (HOCON) read through `ConfigLoader`
+- [ ] T6 `pgListen` flow with reconnect, outbox `NOTIFY`, listener as `merge(...).conflate().collect`, `BranchNotificationSource` on `pgListen`
+- [ ] T11 locking rule and lock order in `architecture.md` and the `BranchLock` KDoc; Konsist on `forUpdate`/`FOR SHARE`
+- [ ] T8 flow line in each endpoint KDoc; Mermaid sequences in `flows.md`
+- [ ] KDoc-only: `isSystemCaller`, `lockCustomer`/`insertIgnore`, `ReassignService` writes, `AdvisorService.change` helper, `AdvisorRepository` groupBy comment removed
+- [ ] Docs: `docs/tier-1` (routes, auth, architecture, observability) and plan 004 Outcome
