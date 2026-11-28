@@ -3,7 +3,7 @@
 # Pass: exactly one 201, the rest 409, one booking, one outbox row, one email.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-load_branches; N=${N:-500}; BR=${BRANCHES[0]}
+load_branches; N=${STORM_N:?}; BR=${BRANCHES[0]}
 T=$(type_id 'Mortgage 30 min'); DAY=$(next_weekday 3); START=$(slot_start "$DAY" 10:00)
 # leave exactly one advisor with the Mortgage skill in the branch (reset.sh restores the seed)
 sql "delete from advisor_skill where skill_id=(select skill_id from appointment_type where id='$T')

@@ -2,7 +2,7 @@
 # T1 steady: 50 picker reads/s and 5 confirms/s through Traefik for DUR seconds. Pass: read p99 < 200 ms, no errors, all confirms 201.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-DUR=${DUR:-30}
+DUR=${STEADY_DUR:?}
 T=$(type_id 'Mortgage 30 min'); DAY=$(next_weekday 2); load_branches; DAY_END=$(date -u -d "$DAY +1 day" +%Y-%m-%dT00:00:00Z)
 N=$((DUR*5))
 "$HERE/tokens.sh" customer "$N" "steady-$RUN" > "$WORK/tok"

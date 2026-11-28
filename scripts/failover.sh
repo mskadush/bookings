@@ -6,7 +6,7 @@
 # Pass: every 201 seen is in the DB afterwards; no error before the first kill.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-DUR=${DUR:-60}; N=$((DUR*5)); DC="docker compose -f $ROOT/compose.yaml"
+DUR=${FAILOVER_DUR:?}; N=$((DUR*5)); DC="docker compose -f $ROOT/compose.yaml"
 T=$(type_id 'Business 30 min'); DAY=$(next_weekday 5); load_branches
 "$HERE/tokens.sh" customer "$N" "fo-$RUN" > "$WORK/tok"
 : > "$WORK/log"   # request start epoch|end epoch|sub|branch|start|status
@@ -20,7 +20,7 @@ i=0
 load=$!
 sleep 10; kill1=$(date +%s.%N); echo "killing api1"; $DC kill api1
 sleep 15
-KILL_ROLE=${KILL_ROLE:-leader}
+KILL_ROLE=${KILL_ROLE:?set KILL_ROLE=leader|replica}
 leader=${KILL_NODE:-}
 if [ -z "$leader" ]; then
   is_primary() { [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$1/primary")" = 200 ]; }   # pg1 :8008, pg2 :8009

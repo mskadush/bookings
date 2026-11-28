@@ -1,13 +1,17 @@
 # Shared helpers. Needs: bash, curl, oha, psql. Stack from compose.yaml on this host.
-BASE=${BASE:-http://127.0.0.1:8000}
-API_HOST=${API_HOST:-api.localhost}
-IDP=${IDP:-http://127.0.0.1:8081}
-WM=${WM:-http://127.0.0.1:8089}
-PGCONN=${PGCONN:-host=127.0.0.1,127.0.0.1 port=5433,5434 user=postgres dbname=booking password=${PG_PASSWORD:-booking-local} target_session_attrs=read-write connect_timeout=3}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(dirname "$HERE")
-WORK=${WORK:-$(mktemp -d)}
-RUN=${RUN:-$(date +%s)}
+# Settings come from scripts/local.env and the stack's .env; an exported variable wins. None has an inline fallback.
+for f in "$HERE/local.env" "$ROOT/.env"; do
+  while IFS='=' read -r k v; do
+    case "$k" in ''|'#'*) continue;; esac
+    [ -n "${!k+x}" ] || export "$k=$v"
+  done < "$f"
+done
+: "${BASE:?}" "${API_HOST:?}" "${IDP:?}" "${WM:?}" "${PGCONN_HOSTS:?}" "${PG_PASSWORD:?}"
+PGCONN="$PGCONN_HOSTS user=postgres dbname=booking password=$PG_PASSWORD target_session_attrs=read-write connect_timeout=3"
+WORK=${WORK:-$(mktemp -d)}   # scratch directory, not a setting
+RUN=${RUN:-$(date +%s)}      # run label
 
 sql() { psql "$PGCONN" -v ON_ERROR_STOP=1 -Atq -c "$1"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }

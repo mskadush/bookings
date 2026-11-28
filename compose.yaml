@@ -55,7 +55,7 @@ services:
       - --metrics.prometheus.entrypoint=metrics
       - --ping=true
     ports: ["127.0.0.1:8000:80"]
-    volumes: ["${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro"]
+    volumes: ["${DOCKER_SOCK:?DOCKER_SOCK is required (.env)}:/var/run/docker.sock:ro"]
     healthcheck: { test: ["CMD", "traefik", "healthcheck", "--ping"], interval: 5s, timeout: 3s, retries: 5 }
   etcd1:
     <<: *base
@@ -201,7 +201,7 @@ services:
     depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
   web-customer-1:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-customer:tier-1
     labels:
       traefik.enable: "true"
@@ -213,7 +213,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
   web-customer-2:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-customer:tier-1
     labels:
       traefik.enable: "true"
@@ -225,7 +225,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
   web-staff-1:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-staff:tier-1
     labels:
       traefik.enable: "true"
@@ -237,7 +237,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
   web-staff-2:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-staff:tier-1
     labels:
       traefik.enable: "true"

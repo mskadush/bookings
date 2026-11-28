@@ -3,7 +3,7 @@
 # Pass: no live booking lies outside every opening span (checked for up to 30 s, as displacement runs after the PUT commits).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-N=${N:-200}; T=$(type_id 'Savings 30 min'); DAY=$(next_weekday 6); load_branches; B1=${BRANCHES[0]}
+N=${RACE_N:?}; T=$(type_id 'Savings 30 min'); DAY=$(next_weekday 6); load_branches; B1=${BRANCHES[0]}
 stok=$("$HERE/tokens.sh" staff staff-1-1)
 "$HERE/tokens.sh" customer "$N" "cr-$RUN" > "$WORK/tok"
 i=0
