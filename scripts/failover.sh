@@ -14,10 +14,11 @@ T=$(type_id 'Business 30 min'); DAY=$(next_weekday 5); load_branches
 TIMEOUT=10
 # probe TOKEN BODY -> HTTP status; 000 is a timeout or transport error
 probe() {
-  local out; out=$(curl -s -m "$TIMEOUT" -o "$WORK/body.$BASHPID" -w '%{http_code}' -X POST -H "Host: $API_HOST" \
+  local f="$WORK/body.$BASHPID" out   # $BASHPID inside $(...) would be the subshell's, so take it first
+  out=$(curl -s -m "$TIMEOUT" -o "$f" -w '%{http_code}' -X POST -H "Host: $API_HOST" \
     -H "Authorization: Bearer $1" -H 'Content-Type: application/json' -d "$2" "$BASE/bookings" || true)
-  [ "$out" != 500 ] || ! grep -q '"database_unavailable"' "$WORK/body.$BASHPID" || out=500u
-  rm -f "$WORK/body.$BASHPID"; echo "${out:-000}"
+  [ "$out" != 500 ] || ! grep -q '"database_unavailable"' "$f" || out=500u
+  rm -f "$f"; echo "${out:-000}"
 }
 i=0
 ( while read -r tok; do
@@ -43,15 +44,8 @@ fi
 echo "killing Patroni node $leader"; $DC kill "$leader"; kill_ts=$(date +%s.%N)
 echo "$kill_ts killed $leader (${KILL_NODE:+override}${KILL_NODE:-role $KILL_ROLE})" >> "$WORK/failover-times"
 wait "$load"
-# reported from END times: when an answer came back, not when its request was sent
-sort -t'|' -k2,2n "$WORK/log" > "$WORK/by-end"
-first=$(awk -F'|' -v k="$kill_ts" '$2>=k && $6=="201" {print $2; exit}' "$WORK/by-end")
-longest=$(awk -F'|' '{d=$2-$1; if (d>m) m=d} END{printf "%.1f", m}' "$WORK/log")
-unavail=$(grep -c '|500u$' "$WORK/log" || true)
-other5=$(awk -F'|' '$6 ~ /^5/ && $6 != "500u"' "$WORK/log" | wc -l)
-timeouts=$(grep -c '|000$' "$WORK/log" || true)
-echo "$(awk -v a="${first:-0}" -v k="$kill_ts" 'BEGIN{printf "%.1f", a-k}') s from the kill to the first 201 completing after it" >> "$WORK/failover-times"
-echo "longest request $longest s; database_unavailable 500s: $unavail; other 5xx: $other5; timeouts: $timeouts" >> "$WORK/failover-times"
+"$HERE/failover-report.sh" "$WORK" "$kill1" "$kill_ts" "$TIMEOUT" > "$WORK/report" || report_rc=$?
+cat "$WORK/report" >> "$WORK/failover-times"
 for n in pg1 pg2; do $DC logs --no-color "$n" > "$WORK/patroni-$n.log" 2>&1 || true; done
 grep -h "promoted" "$WORK"/patroni-pg*.log > "$WORK/promoted.log" || true
 cat "$WORK/failover-times"; echo "promotions: $(wc -l < "$WORK/promoted.log") line(s) in $WORK/promoted.log"
@@ -59,17 +53,12 @@ $DC up -d api1 "$leader" >/dev/null   # bring them back (the old leader rejoins 
 for _ in $(seq 60); do sql "select 1" >/dev/null 2>&1 && break; sleep 2; done
 ok=$(grep -c '|201$' "$WORK/log" || true)
 echo "201s: $ok of $N; status mix: $(cut -d'|' -f6 "$WORK/log" | sort | uniq -c | tr '\n' ' ')"
-# allowed non-201: 502/504 from the api1 kill (between the two kills), the one in-flight 500 (spanning the kill),
-# and 500 database_unavailable after the Patroni kill started
-bad=$(awk -F'|' -v k1="$kill1" -v k="$kill_ts" '$6!="201" && !(
-  (($6=="502"||$6=="504") && $1>=k1-1 && $1<k) || ($6=="500" && $1<k && $2>=k-1) || ($6=="500u" && $2>=k-1))' "$WORK/log")
-[ -z "$bad" ] || fail "unexpected non-201 answers: $(echo "$bad" | cut -d'|' -f1,6 | tr '\n' ' ')"
-[ "$timeouts" -eq 0 ] || fail "$timeouts requests hit the ${TIMEOUT}s client timeout"
-awk -v l="$longest" -v t="$TIMEOUT" 'BEGIN{exit !(l <= t)}' || fail "a request lasted $longest s, past the ${TIMEOUT}s timeout"
+# a 500 for a booking that did commit (a commit cut off at socketTimeout) is fine: only the 201s are checked below
+[ "${report_rc:-0}" -eq 0 ] || fail "$(grep '^FAIL' "$WORK/report")"
 vals=$(grep '|201$' "$WORK/log" | awk -F'|' '{printf "%s('"'"'%s'"'"','"'"'%s'"'"')", (NR>1?",":""), $3, $5}')
 [ -n "$vals" ] || fail "no 201 seen"
 missing=$(sql "select count(*) from (values $vals) v(sub,ts) where not exists
   (select 1 from booking b join customer c on c.id=b.customer_id
    where c.external_subject=v.sub and lower(b.period)=v.ts::timestamptz and b.status<>'CANCELLED')")
 [ "$missing" -eq 0 ] || fail "$missing confirmed bookings missing after failover"
-pass "failover: all $ok confirmed bookings present, longest request $longest s, $unavail database_unavailable"
+pass "failover: all $ok confirmed bookings present; $(tail -1 "$WORK/report")"

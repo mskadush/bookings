@@ -129,15 +129,19 @@ sequenceDiagram
 
 ## Postgres failover
 
-- URL `jdbc:postgresql://pg1:5432,pg2:5432/booking?targetServerType=primary&connectTimeout=2&socketTimeout=10&hostRecheckSeconds=2`
+- URL `jdbc:postgresql://pg1:5432,pg2:5432/booking?targetServerType=primary&connectTimeout=2&socketTimeout=5&hostRecheckSeconds=2`
   (`.env`): the driver tries both hosts and uses the one that accepts writes. Hikari pool of 10 per process
   (`db.connection-timeout-ms` 3000 in `application.conf`); no proxy.
 - Patroni promotes the standby (`synchronous_mode` true, strict false, so the primary keeps writing if the standby dies,
   and `DatabaseWithoutStandby` fires). Promotion takes about `ttl` (15 s) plus a loop (5 s) after the leader dies.
   With no primary, a request waits at most the Hikari connection timeout (3 s) and answers 500 `database_unavailable`
   ("We couldn't save that just now. Please try again."), mapped once in `Db.tx` (`Unavailable.kt`); never 502/503/504.
-  A statement already running on the dead primary can hold up to `socketTimeout` (10 s). A client retry of confirm is
-  safe (replay). The SSE and outbox loops reconnect on their own.
+  A statement or commit already in flight on a dead node holds up to `socketTimeout` (5 s, below the 10 s client
+  timeout). That also happens when the sync standby dies: commits wait for it until Patroni drops it from
+  `synchronous_standby_names` (about one loop after the kill; the Patroni log shows "Updating synchronous privilege ...
+  to []"), and one cut off at 5 s answers 500 `database_unavailable`. A commit cut off this way may still be durable, so
+  the client can see a 500 for a booking that exists. That is not a lost booking: the lost-booking check covers only
+  the 201s. A client retry of confirm is safe (replay). The SSE and outbox loops reconnect on their own.
 - `scripts/failover.sh` kills `api1`, then a Patroni node (`KILL_ROLE=leader|replica`, or `KILL_NODE=pg1|pg2`), under ~5
   confirms/s with a 10 s client timeout. It reports from end times (seconds from the kill to the first 201 completing
   after it, the longest request, counts of `database_unavailable` 500s, other 5xx and timeouts) and passes only if no
