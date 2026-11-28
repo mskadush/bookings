@@ -20,7 +20,7 @@ Where the code differs from `by-ai/plans/001-tier-1.md`, or leaves something out
 
 | # | Plan says | Code does |
 |---|---|---|
-| 5 | W10: outbox wake-up by NOTIFY with polling backstop | Deliberate: polling only, 1 s sleep when idle (`BookingListener.kt:28`). Polling every second is enough at this load, so no NOTIFY path |
+| 5 | W10: outbox wake-up by NOTIFY with polling backstop | Done: the publisher sends `NOTIFY outbox` for a mail event and `BookingListener` wakes on it (`pgListen`); a 30 s timer is the backstop for retry rows |
 | 7 | W9: `infra/patroni/*` | No `infra/patroni/`; Patroni is configured by env in `compose.yaml:14`. `scripts/smoke.sh` checks a leader and a sync standby through the Patroni REST `/cluster` |
 | 8 | JUnit 5 + kotlin-test against a Postgres named by `TEST_DB_URL` | `BookingIntegrationTest` and `BookingUnitTest` on TestBalloon and Stove (Postgres 18 in a container, WireMock for SendGrid). The routes, auth and SSE suites stay on `testApplication` and embedded servers: they need per-suite token providers and fake JWKS servers that Stove's single app does not offer |
 | 9 | Paging in the database | Collections are read whole and paged in memory (`Paging.kt`); at 50 branches the lists are small |

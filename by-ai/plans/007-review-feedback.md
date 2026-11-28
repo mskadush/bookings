@@ -29,10 +29,10 @@ Wire codes, statuses and paths do not change. Each theme is one commit; each bat
 ### Batch C
 - [x] T9 seed moves to `authz-seed.conf` (HOCON) read through `ConfigLoader`
 - [x] T6 `pgListen` flow with reconnect, outbox `NOTIFY`, listener as `merge(...).conflate().collect`, `BranchNotificationSource` on `pgListen`
-- [ ] T11 locking rule and lock order in `architecture.md` and the `BranchLock` KDoc; Konsist on `forUpdate`/`FOR SHARE`
-- [ ] T8 flow line in each endpoint KDoc; Mermaid sequences in `flows.md`
-- [ ] KDoc-only: `isSystemCaller`, `lockCustomer`/`insertIgnore`, `ReassignService` writes, `AdvisorService.change` helper, `AdvisorRepository` groupBy comment removed
-- [ ] Docs: `docs/tier-1` (routes, auth, architecture, observability) and plan 004 Outcome
+- [x] T11 locking rule and lock order in `architecture.md` and the `BranchLock` KDoc; Konsist on `forUpdate`/`FOR SHARE`
+- [x] T8 flow line in each endpoint KDoc; Mermaid sequences in `flows.md`
+- [x] KDoc-only: `isSystemCaller`, `lockCustomer`/`insertIgnore`, `ReassignService` writes, `AdvisorService.change` helper, `AdvisorRepository` groupBy comment removed
+- [x] Docs: `docs/tier-1` (routes, auth, architecture, observability) and plan 004 Outcome
 
 ## Outcome
 
@@ -47,3 +47,10 @@ Wire codes, statuses and paths do not change. Each theme is one commit; each bat
 - Each action is registered once: the edge verb registers it in the routing tree, and the endpoints use a registry no
   boot scan reads.
 
+### Batch C
+- Seed blocks live in `authz-seed.conf`; the ledger ids are unchanged, so no database reset is needed.
+- The outbox now has a `NOTIFY outbox` wake-up (new); retry rows rely on the 30 s timer in `BookingListener`.
+- Locking: one rule and one order (branch, customer, booking) in `BranchLock` KDoc and `architecture.md`;
+  `AvailabilityService.freeTimes` takes no lock by design. Konsist `invariant-4` keeps row locks in persistence and
+  `FOR SHARE` in `BranchLock`; the verb rule now also accepts `serviceChecks`.
+- `docs/tier-1` line citations to touched files were reduced to file names; `flows.md` gained cancel and closure sequences.

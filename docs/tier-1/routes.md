@@ -88,7 +88,7 @@ Booking view: `{id, branchId, advisorId, typeId, start, end, localDate, status, 
 
 Frames: `event:open` first, then `data:<json>` per event (no space after the colon); each NOTIFY payload is
 `{"bookingId":n,"branchId":n,"event":"CONFIRMED|CANCELLED|RESCHEDULED|ADVISOR_CHANGED","version":n}`. After a LISTEN
-reconnect every open stream receives `data:{"event":"RESYNC"}` (`BranchNotificationSource.kt:21`). Status changes (COMPLETED,
+reconnect every open stream receives `data:{"event":"RESYNC"}` (`BranchNotificationSource.kt`). Status changes (COMPLETED,
 NO_SHOW) notify with the status as event. See [flows.md](flows.md).
 
 ## Manager (schedule writes)

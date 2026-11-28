@@ -55,7 +55,7 @@ api-model/src/main/kotlin/booking/
   UuidSerializer.kt
 src/main/kotlin/booking/
   Main.kt                  API entry: config, CompositionRoot, migrate, Netty
-  OutboxMain.kt            worker entry: config, CompositionRoot, BookingListener loop
+  OutboxMain.kt            worker entry: config, CompositionRoot, BookingListener (outbox NOTIFY plus 30 s timer)
   CompositionRoot.kt       PlatformWiring + BookingWiring
   PlatformWiring.kt        pool, clock, token providers, AuthzEngine, EdgeKit (lazy members)
   BookingWiring.kt         every booking class, built once on first read; no DI annotations
@@ -100,17 +100,17 @@ a response shape needs `updateSpecBaseline` and a version bump in `Specs.kt` (`v
 | domain | `AvailabilityService`, `CalendarService`, `StaffAccessService` | Picker reads, staff calendar, assignment and permission checks |
 | domain | `BranchEventsService`, `MailDeliveryService`, `AuthorizerBoot` | SSE source, outbox send, catalogue seed and boot check |
 | inbound | `*Routes`, `Policies` | Library verbs on typed resources with an `Access`; `CustomerSignedIn`, `StaffSignedIn`, `CanViewBranch`, `CanChangeBooking`, `CanManageSchedule` |
-| inbound | `BookingListener` | Outbox loop: claim, send, sleep 1 s when idle, prune hourly |
-| outbound | `BranchLock` | The only code that locks a branch row (`BranchLock.kt:42`, `:49`) |
+| inbound | `BookingListener` | Outbox worker: wakes on the `outbox` NOTIFY or every 30 s, claims and sends until drained, prunes hourly |
+| outbound | `BranchLock` | The only code that locks a branch row (`BranchLock.kt`, `:49`) |
 | outbound | `BookingRepository`, `ScheduleRepository`, `AdvisorRepository`, `AvailabilityRepository`, `CalendarRepository`, `CustomerRepository`, `StaffAccessRepository`, `AuthzRepository`, `OutboxRepository`, `AuditRepository` | All SQL, as extensions on `ReadTx` or `BranchTx` |
-| outbound | `BookingEventPublisher` | Outbox row (when the event mails), audit row and `pg_notify`, in the caller's transaction (`BookingEventPublisher.kt:14`) |
+| outbound | `BookingEventPublisher` | Outbox row (when the event mails), audit row and `pg_notify`, in the caller's transaction (`BookingEventPublisher.kt`) |
 | outbound | `BranchNotificationSource`, `SendGridClient` | The LISTEN connection and its fan-out; the mail HTTP call |
 
 ### Wiring
 
-`CompositionRoot(config, overrides)` (`CompositionRoot.kt:11`) holds `platform: PlatformWiring` and `booking: BookingWiring`.
+`CompositionRoot(config, overrides)` (`CompositionRoot.kt`) holds `platform: PlatformWiring` and `booking: BookingWiring`.
 Every member is a `by lazy` property, so a class is built on first read and no class is constructed outside a wiring
-file. `module(root)` (`ApiServer.kt:20`) installs the edge kit, the `StatusPages` error glue, auth, boots the authorizer and
+file. `module(root)` (`ApiServer.kt`) installs the edge kit, the `StatusPages` error glue, auth, boots the authorizer and
 mounts the routes; `OutboxMain` reads only `booking.listener`. Tests build a root with `WiringOverrides` (test pool, fixed
 clock, test token providers).
 
@@ -123,14 +123,14 @@ objects in `outbound/persistence/models/*Tables.kt`. Raw SQL stays only where th
 |---|---|---|
 | Migrations | Flyway via `Migrate.kt`, `db/migration/*.sql` (two: `V20261126100000__core.sql` holds the whole schema, `V20261126100100__seed.sql` the data) | Flyway applies them in version order and records them in `flyway_schema_history` |
 | `EXCLUDE USING gist` constraint | `V20261126100000__core.sql` | The DSL cannot declare it; the code only reacts to SQLSTATE 23P01 |
-| LISTEN connection | `BranchNotificationSource.kt:68` | A dedicated JDBC connection outside the pool; `LISTEN`, `pg_is_in_recovery` and `getNotifications` are driver calls |
-| `pg_notify` | `BookingEventPublisher.kt:25` | NOTIFY has no DSL form; called with channel and payload as parameters |
+| LISTEN connection | `BranchNotificationSource.kt` | A dedicated JDBC connection outside the pool; `LISTEN`, `pg_is_in_recovery` and `getNotifications` are driver calls |
+| `pg_notify` | `BookingEventPublisher.kt` | NOTIFY has no DSL form; called with channel and payload as parameters |
 | Column-type plumbing | `platform/infrastructure/persistence/columns/` (`PgRanges.kt`, `ExposedJavaTime.kt`) | Custom `ColumnType`s for `timestamptz` as `Instant`, `tstzrange` as `Span`, date and time as `java.time` |
 
 ## Data placement
 
 All state is in Postgres (database `booking`, schema `src/main/resources/db/migration/`). The API and the worker are
-stateless except the `BranchNotificationSource` LISTEN connection and fan-out buffers in each API process (`BranchNotificationSource.kt:52`).
+stateless except the `BranchNotificationSource` LISTEN connection and fan-out buffers in each API process (`BranchNotificationSource.kt`).
 Tokens live in browser `sessionStorage`. No cache.
 
 | Table | Holds | Guard |
@@ -156,10 +156,10 @@ Tokens live in browser `sessionStorage`. No cache.
 | `booking_no_overlap` | `EXCLUDE USING gist (advisor_id WITH =, period WITH &&) WHERE (status <> 'CANCELLED')` | One advisor, one time. Two racing confirms for the same advisor and time: one gets SQLSTATE 23P01. COMPLETED and NO_SHOW keep their time |
 | `booking_one_per_day` | `UNIQUE (customer_id, local_date) WHERE status <> 'CANCELLED'` | One live booking per customer per branch-local day; 23505 maps to 409 `one_booking_per_day` (`SlotResults.kt:13`) |
 | `outbox (booking_id, event, version)` | `UNIQUE` | One mail row per booking change; version comes from the booking row |
-| `booking.version` | optimistic: `UPDATE ... WHERE version = ?` | Stale cancel, reschedule or status change gives 409 `stale_version` (`BookingChangeService.kt:85`) |
+| `booking.version` | optimistic: `UPDATE ... WHERE version = ?` | Stale cancel, reschedule or status change gives 409 `stale_version` (`BookingChangeService.kt`) |
 
 The server picks the advisor: on 23P01 it rolls back to a savepoint and tries the next free advisor
-(`BookingRepository.kt:109`, `SlotResults.kt:8`, used by `BookingConfirmService.kt:52` and `BookingChangeService.kt:70`).
+(`BookingRepository.kt`, `SlotResults.kt:8`, used by `BookingConfirmService.kt` and `BookingChangeService.kt`).
 
 ### Known limitation: permission keys
 
@@ -171,20 +171,27 @@ user-defined volume of permissions: the keys and their indexes are wide, a renam
 
 ### Lock order
 
-`Db.inBranchTx` (`BranchLock.kt:42`) is the only code that locks a branch row; `BranchLock.run` (`:49`) calls it off the
-event loop. A `BranchTx` can only be built there (`:34`), and a schedule write calls `requireExclusive` (`:36`), so a
+`Db.inBranchTx` (`BranchLock.kt`) is the only code that locks a branch row; `BranchLock.run` calls it off the
+event loop. A `BranchTx` can only be built there, and a schedule write calls `requireExclusive`, so a
 write cannot compile into a path without the lock and cannot run under a shared one.
 
 | Step | Lock | Used by |
 |---|---|---|
-| 1 | `branch` row `FOR UPDATE` (`LockMode.EXCLUSIVE`, `BranchLock.kt:16`) | Every branch-rule write: opening hours, closure add/remove, shift/leave add/remove, advisor skill grant/revoke, advisor active, and the `reconcile` that follows |
-| 1 | `branch` row `FOR SHARE` (`LockMode.SHARED`, `:19`) | Confirm, cancel, reschedule, status change (many at once; blocked while a rule write is open) |
-| 2 | `customer` row `FOR UPDATE` (after upsert) | Confirm only (`CustomerRepository.kt:11`, called at `BookingConfirmService.kt:44`) |
-| 2 | `booking` row `FOR UPDATE OF b` | Cancel, reschedule, status (`BookingRepository.kt:64`, `BookingChangeService.kt:81`); `reconcile` locks all affected rows `ORDER BY b.id` (`BookingRepository.kt:81`, `ReassignService.kt:51`) |
+| 1 | `branch` row `FOR UPDATE` (`LockMode.EXCLUSIVE`) | Every branch-rule write: opening hours, closure add/remove, shift/leave add/remove, advisor skill grant/revoke, advisor active, and the `reconcile` that follows |
+| 1 | `branch` row `FOR SHARE` (`LockMode.SHARED`) | Confirm, cancel, reschedule, status change (many at once; blocked while a rule write is open) |
+| 2 | `customer` row `FOR UPDATE` (after upsert) | Confirm only (`CustomerRepository.kt`, called at `BookingConfirmService.kt`) |
+| 2 | `booking` row `FOR UPDATE OF b` | Cancel, reschedule, status (`BookingRepository.kt`, `BookingChangeService.kt`); `reconcile` locks all affected rows `ORDER BY b.id` (`BookingRepository.kt`, `ReassignService.kt`) |
 | 3 | inserts: booking, outbox, audit, `pg_notify` | `BookingEventPublisher.publish` (`:14`); NOTIFY is delivered on commit |
 
+Locking rule: lock a whole transaction's branch once, at its entry, and only as much below it as the write needs. The
+branch row is the schedule's lock (shared for a booking write, exclusive for a rule write); the customer row serialises
+one customer's confirms; a booking row is locked alone (`OF b`), so changes to different bookings do not queue. Reads
+(free times, calendar, pickers) take no lock: they show a snapshot and the confirm re-checks under the lock. The outbox
+claim uses `SKIP LOCKED`. Only persistence code may lock a row, and only `BranchLock` may use `FOR SHARE`; a Konsist rule
+(`invariant-4`) checks both.
+
 Every path takes the branch row first, then customer, then booking rows, so no cycle exists. A booking change reads its
-branch id from the booking before locking (`BookingChangeService.kt:77`). A stale-version client re-reads; the server
+branch id from the booking before locking (`BookingChangeService.kt`). A stale-version client re-reads; the server
 never retries.
 
 ## Where state lives
@@ -193,6 +200,6 @@ never retries.
 |---|---|
 | Bookings, schedule, mail queue, audit | Postgres primary; sync standby replicates |
 | Who is primary | etcd (Patroni leader key; `ttl 15`, `loop_wait 5`, `retry_timeout 5`) |
-| Event fan-out | In-memory `MutableSharedFlow` per branch, buffer 64, drop oldest (`BranchNotificationSource.kt:52`) |
+| Event fan-out | In-memory `MutableSharedFlow` per branch, buffer 64, drop oldest (`BranchNotificationSource.kt`) |
 | Migration lock | Flyway's own (`pg_advisory_lock` on its history table) |
 | Metrics, logs, traces | Prometheus (2 d, 1 GB), Loki (48 h), Tempo (48 h) |

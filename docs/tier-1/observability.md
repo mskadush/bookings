@@ -55,7 +55,7 @@ rising `attempts` and a later `next_attempt_at` on its `outbox` row, not as a me
 ## Log levels and status codes
 
 One place decides how a failed request is logged: `ApplicationCall.respondFailure` (`ErrorGlue.kt:28`), installed as the
-`StatusPages` handler for every `Throwable` (`ApiServer.kt:23`). Logger `booking.errors`.
+`StatusPages` handler for every `Throwable` (`ApiServer.kt`). Logger `booking.errors`.
 
 | Outcome | Level | Site |
 |---|---|---|
@@ -63,8 +63,8 @@ One place decides how a failed request is logged: `ApplicationCall.respondFailur
 | 5xx (a `ModulithException` 500, or any unexpected exception through the library `ErrorMapping`) | ERROR with the stack trace | `ErrorGlue.kt:39`, the only `log.error` in the app |
 | 400, 401, 403 | not logged | refused at parsing or by the auth policies before a service runs |
 
-The workers log at WARN only: `booking.outbox` (`BookingListener.kt:26` cycle failed and retried, `SendGridClient.kt:45`
-send failed for an outbox row) and `booking.events` (`BranchNotificationSource.kt:61` LISTEN connection lost). Nothing logs
+The workers log at WARN only: `booking.outbox` (`BookingListener.kt` cycle failed and retried, `SendGridClient.kt:45`
+send failed for an outbox row) (a lost LISTEN connection is a `PgSignal.Lost` and reconnects silently). Nothing logs
 at INFO or DEBUG on the request path.
 
 Status codes behind alerts: a 409 is a business answer, expected at volume (`storm.sh` produces 499 of them), so it never
