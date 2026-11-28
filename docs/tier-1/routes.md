@@ -3,12 +3,15 @@
 Source: `inbound/http/*Routes.kt`, `Policies.kt`, `resources/`, `models/`. All through Traefik at
 `http://api.localhost:8000`. JSON bodies unless noted.
 
-Every route is a library verb (`get`, `post`, `put`, `delete`, `sse` from `za.skadush.framework.http`) on a typed
-`@Resource` class, with an `Access` (`Policy` or `Public`), an action id (`resource:verb`) and a `describe` block with a
-unique `operationId`. A bad path or query value (UUID, number, date, instant, `dow` outside 1..7) is 400
-`invalid_request` before any service runs. Bodies are `@Serializable` DTOs whose `init { require }` refuses a bad value
-(400 `invalid_request`). `GET /openapi.json` serves the contract built from those `describe` blocks; every operation has
-a unique `operationId` (a Stove test checks the count).
+Every route is an `Endpoint<In, Out>` defined once with `EndpointDefiner` (action id `resource:verb`, a gate policy and
+the service call) and mounted by the generic adapter in `platform/infrastructure/ktor/RestMount.kt`:
+`rest` (no body), `restBody` (the input is `Request<Resource, Body>`) and `stream` (`Out` is a `Flow<SseEvent>`). The
+adapter picks the library verb for the HTTP method and takes the `Access` (`customers` or `staffOnly`), the response
+type and the OpenAPI `describe` block from the endpoint, so a route names none of them twice. The `operationId` is the
+action id in camel case (`schedule-shift:create` is `scheduleShiftCreate`). A bad path or query value (UUID, number,
+date, instant, `dow` outside 1..7) is 400 `invalid_request` before any service runs. Bodies are `@Serializable` DTOs
+whose `init { require }` refuses a bad value (400 `invalid_request`). `GET /openapi.json` serves the contract built from
+those `describe` blocks; every operation has a unique `operationId` (a Stove test checks the count).
 
 ## Auth column
 

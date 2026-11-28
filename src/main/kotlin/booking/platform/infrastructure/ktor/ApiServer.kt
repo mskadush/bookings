@@ -19,6 +19,7 @@ import za.skadush.framework.http.installEdgeKit
 /** The whole API, wired from [root]. */
 fun Application.module(root: CompositionRoot) {
     val booking = root.booking
+    val define = root.platform.endpoints
     installEdgeKit(root.platform.edgeKit)
     install(StatusPages) { exception<Throwable> { call, cause -> call.respondFailure(cause) } }
     installAuth(root.platform.customerAuth, root.platform.staffAuth)
@@ -27,12 +28,12 @@ fun Application.module(root: CompositionRoot) {
     routing {
         opsRoutes()
         signedIn {
-            pickerRoutes(booking.availability)
-            confirmRoute(booking.confirm)
-            customerChangeRoutes(booking.changes)
-            staffMeRoute(booking.access)
-            scheduleRoutes(booking.schedule, booking.advisors)
-            staffBookingRoutes(booking.calendar, booking.branchEvents, booking.changes)
+            pickerRoutes(booking.availability, define)
+            confirmRoute(booking.confirm, define)
+            customerChangeRoutes(booking.changes, define)
+            staffMeRoute(booking.access, define)
+            scheduleRoutes(booking.schedule, booking.advisors, define)
+            staffBookingRoutes(booking.calendar, booking.branchEvents, booking.changes, define)
         }
     }
 }

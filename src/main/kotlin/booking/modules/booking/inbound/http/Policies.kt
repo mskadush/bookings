@@ -8,6 +8,8 @@ import za.skadush.framework.authz.Denial
 import za.skadush.framework.authz.GatePolicy
 import za.skadush.framework.context.RequestContext
 import za.skadush.framework.http.Access
+import za.skadush.framework.http.Endpoint
+import za.skadush.framework.http.EndpointDefiner
 
 private val STAFF_PERMISSION_SETS = setOf(PermissionSet("staff"), PermissionSet("manager"))
 
@@ -27,3 +29,14 @@ data object StaffSignedIn : GatePolicy {
 /** The access of the customer routes and of the routes that only need staff, as the verbs take it. */
 val customers = Access.Policy(CustomerSignedIn)
 val staffOnly = Access.Policy(StaffSignedIn)
+
+private const val STAFF_REASON = "the service asks the authorizer for the permission, with the branch it loads"
+private const val CUSTOMER_REASON = "a customer has no permissions; the service acts on the caller's own data"
+
+/** Defines an endpoint for the staff routes: it needs a staff sign-in, and the service asks the authorizer. */
+fun <I, O> EndpointDefiner.staff(action: String, body: suspend (RequestContext, I) -> O): Endpoint<I, O> =
+    this(action, StaffSignedIn, STAFF_REASON, body)
+
+/** Defines an endpoint for the customer routes: it needs a customer sign-in, and the service acts on their data. */
+fun <I, O> EndpointDefiner.customer(action: String, body: suspend (RequestContext, I) -> O): Endpoint<I, O> =
+    this(action, CustomerSignedIn, CUSTOMER_REASON, body)

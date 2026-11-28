@@ -63,7 +63,7 @@ src/main/kotlin/booking/
   modules/booking/
     domain/                services, FreeTimes, SlotResults, BookingErrors, AuthorizerBoot
     domain/models/         events, Span, Target, Rules, Hours, ConfirmRequest, Operations, Permissions, ...
-    inbound/http/          *Routes.kt, Policies.kt, Paging.kt, Docs.kt, Managed.kt
+    inbound/http/          *Routes.kt (endpoints and their mounts), Policies.kt
     inbound/http/models/   request bodies (init { require }), FreeTimesResponse
     inbound/http/resources/ typed @Resource classes
     inbound/events/        BookingListener (outbox loop)
@@ -80,7 +80,7 @@ src/main/kotlin/booking/
 
 Dependencies point inward: `inbound` calls `domain`; `domain` calls `outbound` repositories; `platform` never imports
 the module. `BoundaryUnitTest` enforces this with Konsist (21 rules, two documented exceptions: `PgRanges` maps the
-domain `Span` to a Postgres range, and `ApiServer` and `OpsRoutes` mount the module's routes).
+domain `Span` to a Postgres range, and `ApiServer` mounts the module's routes).
 
 ### Codegen
 

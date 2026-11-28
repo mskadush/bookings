@@ -9,8 +9,10 @@ import booking.platform.infrastructure.persistence.connect
 import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.Bucket
 import za.skadush.framework.authz.AuthzEngine
+import za.skadush.framework.authz.InProcessRegistry
 import za.skadush.framework.context.ContextGate
 import za.skadush.framework.http.EdgeKit
+import za.skadush.framework.http.EndpointDefiner
 import java.time.Clock
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -43,6 +45,9 @@ class PlatformWiring(val config: AppConfig, private val overrides: WiringOverrid
 
     /** The authorization engine the gate runs. */
     val engine by lazy { AuthzEngine() }
+
+    /** Defines the endpoints; each one registers its action in the in-process registry. */
+    val endpoints by lazy { EndpointDefiner(ContextGate(engine), InProcessRegistry()) }
 
     /** The edge the route verbs run on, with one rate-limit bucket per key. */
     val edgeKit by lazy {

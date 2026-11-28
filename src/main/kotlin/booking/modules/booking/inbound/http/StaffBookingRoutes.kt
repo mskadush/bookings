@@ -13,41 +13,59 @@ import booking.modules.booking.inbound.http.resources.CalendarResource
 import booking.modules.booking.inbound.http.resources.EventsResource
 import booking.modules.booking.inbound.http.resources.StaffCancelResource
 import booking.modules.booking.inbound.http.resources.StaffStatusResource
-import io.ktor.server.response.respond
+import booking.platform.infrastructure.ktor.Request
+import booking.platform.infrastructure.ktor.rest
+import booking.platform.infrastructure.ktor.restBody
+import booking.platform.infrastructure.ktor.stream
+import io.ktor.http.HttpMethod
 import io.ktor.server.routing.Route
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import za.skadush.framework.http.EndpointDefiner
 import za.skadush.framework.http.SseEvent
-import za.skadush.framework.http.get
-import za.skadush.framework.http.post
-import za.skadush.framework.http.receiveBody
-import za.skadush.framework.http.requestContext
-import za.skadush.framework.http.sse
 import za.skadush.framework.models.PageResponse
-import kotlin.reflect.typeOf
 
-/** Staff routes for bookings and the live calendar. The services ask the authorizer, with the branch they load. */
-fun Route.staffBookingRoutes(calendar: CalendarService, events: BranchEventsService, changes: BookingChangeService) {
-    post<StaffCancelResource>(staffOnly, "staff-booking:cancel") { r ->
-        val body = receiveBody<VersionBody>()
-        call.respond(changes.cancel(requestContext(), BookingId(r.booking), body.version).toResponse())
-    }.documented<StaffCancelResource>("cancelStaffBooking", typeOf<BookingResponse>(), typeOf<VersionBody>())
-    post<StaffStatusResource>(staffOnly, "staff-booking:status") { r ->
-        val body = receiveBody<StatusBody>()
-        call.respond(changes.finish(requestContext(), BookingId(r.booking), body.version, body.status).toResponse())
-    }.documented<StaffStatusResource>("setStaffBookingStatus", typeOf<BookingResponse>(), typeOf<StatusBody>())
-    get<CalendarResource>(staffOnly, "staff-calendar:read") { r ->
-        val page = calendar.day(requestContext(), BranchId(r.branch), r.day, r.page, r.size)
-        call.respond(page.map { it.toResponse() })
-    }.documented<CalendarResource>("getCalendar", typeOf<PageResponse<BookingResponse>>())
-    sse<EventsResource>(staffOnly, "staff-events:stream") { r ->
-        val stream = events.events(requestContext(), BranchId(r.branch))
+/**
+ * Staff routes for bookings and the live calendar. The services ask the authorizer, with the branch they load.
+ *
+ * - `POST` cancel and status: load the booking, take its shared branch lock, check the version, write the change and
+ *   its outbox row in one transaction.
+ * - `GET` calendar: one page of the branch's bookings for a day, read without a lock.
+ * - `GET` events: the branch's change stream, fed by the listener of the outbox notifications.
+ */
+fun Route.staffBookingRoutes(
+    calendar: CalendarService,
+    events: BranchEventsService,
+    changes: BookingChangeService,
+    define: EndpointDefiner,
+) {
+    val cancel = define.staff<Request<StaffCancelResource, VersionBody>, BookingResponse>(
+        "staff-booking:cancel",
+    ) { ctx, r ->
+        changes.cancel(ctx, BookingId(r.resource.booking), r.body.version).toResponse()
+    }
+    val status = define.staff<Request<StaffStatusResource, StatusBody>, BookingResponse>(
+        "staff-booking:status",
+    ) { ctx, r ->
+        changes.finish(ctx, BookingId(r.resource.booking), r.body.version, r.body.status).toResponse()
+    }
+    val day = define.staff<CalendarResource, PageResponse<BookingResponse>>("staff-calendar:read") { ctx, r ->
+        calendar.day(ctx, BranchId(r.branch), r.day, r.page, r.size).map { it.toResponse() }
+    }
+    val branchStream = define.staff<EventsResource, Flow<SseEvent>>("staff-events:stream") { ctx, r ->
+        val changesOfBranch = events.events(ctx, BranchId(r.branch))
 
         // the stream opens with a named event so the response headers go out before the first change
         flow {
             emit(SseEvent(event = "open"))
-            emitAll(stream.map { SseEvent(data = it) })
+            emitAll(changesOfBranch.map { SseEvent(data = it) })
         }
-    }.documented<EventsResource>("streamBranchEvents", eventStream = true)
+    }
+
+    restBody(HttpMethod.Post, staffOnly, cancel)
+    restBody(HttpMethod.Post, staffOnly, status)
+    rest(HttpMethod.Get, staffOnly, day)
+    stream(staffOnly, branchStream)
 }

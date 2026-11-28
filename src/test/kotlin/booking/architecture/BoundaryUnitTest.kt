@@ -42,9 +42,10 @@ private val HANDLER_STATUSES =
 private val EXCEPTION_STATUS = Regex("statusCode\\s*=\\s*HttpStatusCode\\.(\\w+)")
 private val STDLIB_ERRORS = Regex("(?<![.\\w])error\\(|throw\\s+(IllegalStateException|IllegalArgumentException)")
 private val LOG_NOISE = Regex("\\blog\\.(info|debug)\\b")
-private val VERB = Regex("^\\s*(get|post|put|delete)<\\w+>\\(")
-private val VERB_WITH_ACCESS = Regex("^\\s*(get|post|put|delete)<\\w+>\\(.+?,\\s*\"[a-z-]+:[a-z-]+\"")
-private val ROUTING_BUILDERS = Regex("^io\\.ktor\\.server\\.routing\\.(get|post|put|delete)$")
+private val VERB = Regex("^\\s*(rest|restBody|stream)(<\\w+>)?\\(")
+private val VERB_WITH_ACCESS = Regex("^\\s*(rest|restBody|stream)(<\\w+>)?\\(.*\\b(customers|staffOnly)\\b")
+private val ROUTING_BUILDERS =
+    Regex("^(io\\.ktor\\.server\\.routing|za\\.skadush\\.framework\\.http)\\.(get|post|put|delete|sse)$")
 private val CTX_FIRST = Regex("suspend fun (\\w+)\\((?!\\s*ctx: RequestContext)")
 private val MUTATING_SERVICES =
     setOf("AdvisorService", "ScheduleService", "BookingChangeService", "BookingConfirmService")
@@ -61,9 +62,9 @@ private val SYSTEM_ENTRY_POINTS = setOf("OutboxMain", "BookingListener")
 /**
  * Documented exceptions to the layout rules, each a file that crosses a layer on purpose:
  * - `PgRanges` maps the domain `Span` to a Postgres range column.
- * - `ApiServer`, `OpsRoutes` mount the module's routes: the platform server is the only place that does.
+ * - `ApiServer` mounts the module's routes: the platform server is the only place that does.
  */
-private val PLATFORM_MAY_IMPORT_MODULES = setOf("PgRanges", "ApiServer", "OpsRoutes")
+private val PLATFORM_MAY_IMPORT_MODULES = setOf("PgRanges", "ApiServer")
 
 private fun misplaced() = main.filterNot { PLACED.matches(it.path.substringAfter("src/main/kotlin/")) }.map { it.path }
 

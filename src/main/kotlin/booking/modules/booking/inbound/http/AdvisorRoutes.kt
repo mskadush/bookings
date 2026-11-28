@@ -14,46 +14,46 @@ import booking.modules.booking.inbound.http.resources.ActiveResource
 import booking.modules.booking.inbound.http.resources.ShiftCreateResource
 import booking.modules.booking.inbound.http.resources.ShiftResource
 import booking.modules.booking.inbound.http.resources.SkillResource
+import booking.platform.infrastructure.ktor.Request
+import booking.platform.infrastructure.ktor.rest
+import booking.platform.infrastructure.ktor.restBody
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
-import za.skadush.framework.http.delete
-import za.skadush.framework.http.post
-import za.skadush.framework.http.put
-import za.skadush.framework.http.receiveBody
-import za.skadush.framework.http.requestContext
-import kotlin.reflect.typeOf
+import za.skadush.framework.http.EndpointDefiner
 
-/** Manager routes on one advisor: shifts, skills and the active switch. */
-fun Route.advisorRoutes(schedule: ScheduleService, advisors: AdvisorService) {
-    // TODO: MS - Please add some space between blocks of logic. it's hard to read a wall of text.
-    // TODO: MS - ShiftCreateResource, etc. can be defines once and used to derive the name of the operation, no?
-    post<ShiftCreateResource>(staffOnly, "schedule-shift:create", HttpStatusCode.Created) { r ->
-        val ctx = requestContext()
-        val body = receiveBody<ShiftBody>()
-        val id = schedule.addShift(ctx, BranchId(r.branch), AdvisorId(r.advisor), Span(body.from, body.to), body.kind)
-        call.respond(HttpStatusCode.Created, IdBody(id.value))
-        // TODO: MS - can documented not read the generic from the post's return?
-    }.documented<ShiftCreateResource>("createShift", typeOf<IdBody>(), typeOf<ShiftBody>(), HttpStatusCode.Created)
-    // TODO: MS - Can we have documentation for the flow each route takes.
-    delete<ShiftResource>(staffOnly, "schedule-shift:delete", HttpStatusCode.NoContent) { r ->
-        val ctx = requestContext()
+/**
+ * Manager routes on one advisor: shifts, skills and the active switch.
+ *
+ * - `POST shifts`: the service takes the exclusive branch lock, inserts the shift, then reconciles the advisor's
+ *   confirmed bookings against the new schedule.
+ * - `DELETE shifts/{shift}`: the same lock and reconcile after the shift is removed.
+ * - `PUT` and `DELETE skills/{skill}`: the lock, the skill row is added or removed, then the reconcile.
+ * - `PUT active`: the lock, the switch is flipped, then the reconcile moves or cancels what the advisor can't keep.
+ */
+fun Route.advisorRoutes(schedule: ScheduleService, advisors: AdvisorService, define: EndpointDefiner) {
+    val createShift = define.staff<Request<ShiftCreateResource, ShiftBody>, IdBody>("schedule-shift:create") { ctx, r ->
+        val advisor = AdvisorId(r.resource.advisor)
+        val id = schedule.addShift(ctx, BranchId(r.resource.branch), advisor, Span(r.body.from, r.body.to), r.body.kind)
+
+        IdBody(id.value)
+    }
+    val deleteShift = define.staff<ShiftResource, Unit>("schedule-shift:delete") { ctx, r ->
         schedule.removeShift(ctx, BranchId(r.branch), AdvisorId(r.advisor), ShiftId(r.shift))
-        call.respond(HttpStatusCode.NoContent)
-    }.documented<ShiftResource>("deleteShift", status = HttpStatusCode.NoContent)
-    put<SkillResource>(staffOnly, "schedule-skill:put", HttpStatusCode.NoContent) { r ->
-        val ctx = requestContext()
+    }
+    val grantSkill = define.staff<SkillResource, Unit>("schedule-skill:put") { ctx, r ->
         advisors.grantSkill(ctx, BranchId(r.branch), AdvisorId(r.advisor), SkillId(r.skill))
-        call.respond(HttpStatusCode.NoContent)
-    }.documented<SkillResource>("grantSkill", status = HttpStatusCode.NoContent)
-    delete<SkillResource>(staffOnly, "schedule-skill:delete", HttpStatusCode.NoContent) { r ->
-        val ctx = requestContext()
+    }
+    val revokeSkill = define.staff<SkillResource, Unit>("schedule-skill:delete") { ctx, r ->
         advisors.revokeSkill(ctx, BranchId(r.branch), AdvisorId(r.advisor), SkillId(r.skill))
-        call.respond(HttpStatusCode.NoContent)
-    }.documented<SkillResource>("revokeSkill", status = HttpStatusCode.NoContent)
-    put<ActiveResource>(staffOnly, "schedule-active:put", HttpStatusCode.NoContent) { r ->
-        val ctx = requestContext()
-        advisors.setActive(ctx, BranchId(r.branch), AdvisorId(r.advisor), receiveBody<ActiveBody>().active)
-        call.respond(HttpStatusCode.NoContent)
-    }.documented<ActiveResource>("setAdvisorActive", request = typeOf<ActiveBody>(), status = HttpStatusCode.NoContent)
+    }
+    val setActive = define.staff<Request<ActiveResource, ActiveBody>, Unit>("schedule-active:put") { ctx, r ->
+        advisors.setActive(ctx, BranchId(r.resource.branch), AdvisorId(r.resource.advisor), r.body.active)
+    }
+
+    restBody(HttpMethod.Post, staffOnly, createShift, HttpStatusCode.Created)
+    rest(HttpMethod.Delete, staffOnly, deleteShift, HttpStatusCode.NoContent)
+    rest(HttpMethod.Put, staffOnly, grantSkill, HttpStatusCode.NoContent)
+    rest(HttpMethod.Delete, staffOnly, revokeSkill, HttpStatusCode.NoContent)
+    restBody(HttpMethod.Put, staffOnly, setActive, HttpStatusCode.NoContent)
 }

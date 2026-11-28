@@ -1,6 +1,5 @@
 package booking.platform.infrastructure.ktor
 
-import booking.modules.booking.inbound.http.documented
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.openapi.OpenApiDoc

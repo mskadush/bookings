@@ -11,22 +11,30 @@ import booking.modules.booking.inbound.http.models.toResponse
 import booking.modules.booking.inbound.http.resources.BranchesResource
 import booking.modules.booking.inbound.http.resources.FreeTimesResource
 import booking.modules.booking.inbound.http.resources.TypesResource
-import io.ktor.server.response.respond
+import booking.platform.infrastructure.ktor.rest
+import io.ktor.http.HttpMethod
 import io.ktor.server.routing.Route
-import za.skadush.framework.http.get
+import za.skadush.framework.http.EndpointDefiner
 import za.skadush.framework.models.PageResponse
-import kotlin.reflect.typeOf
 
-/** Picker routes: services, branches by skill, free times of a day. */
-fun Route.pickerRoutes(availability: AvailabilityService) {
-    get<TypesResource>(customers, "type:list") { r ->
-        call.respond(availability.types(r.page, r.size).map { it.toResponse() })
-    }.documented<TypesResource>("listTypes", typeOf<PageResponse<AppointmentTypeResponse>>())
-    get<BranchesResource>(customers, "branch:list") { r ->
-        call.respond(availability.branches(SkillId(r.skill), r.page, r.size).map { it.toResponse() })
-    }.documented<BranchesResource>("listBranches", typeOf<PageResponse<BranchSummaryResponse>>())
-    get<FreeTimesResource>(customers, "branch:free") { r ->
+/**
+ * Picker routes, all reads: services, branches by skill, free times of a day. A free-times read lists the booked
+ * slots of the day and takes no lock, so a slot shown free can still be taken before the confirm.
+ */
+fun Route.pickerRoutes(availability: AvailabilityService, define: EndpointDefiner) {
+    val types = define.customer<TypesResource, PageResponse<AppointmentTypeResponse>>("type:list") { _, r ->
+        availability.types(r.page, r.size).map { it.toResponse() }
+    }
+    val branches = define.customer<BranchesResource, PageResponse<BranchSummaryResponse>>("branch:list") { _, r ->
+        availability.branches(SkillId(r.skill), r.page, r.size).map { it.toResponse() }
+    }
+    val freeTimes = define.customer<FreeTimesResource, FreeTimesResponse>("branch:free") { _, r ->
         val free = availability.freeTimes(BranchId(r.branch), AppointmentTypeId(r.type), r.day)
-        call.respond(FreeTimesResponse(free.zone.id, free.starts.map { it.toString() }))
-    }.documented<FreeTimesResource>("getFreeTimes", typeOf<FreeTimesResponse>())
+
+        FreeTimesResponse(free.zone.id, free.starts.map { it.toString() })
+    }
+
+    rest(HttpMethod.Get, customers, types)
+    rest(HttpMethod.Get, customers, branches)
+    rest(HttpMethod.Get, customers, freeTimes)
 }
