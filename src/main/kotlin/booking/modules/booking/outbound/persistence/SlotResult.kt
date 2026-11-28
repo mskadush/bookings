@@ -3,7 +3,7 @@ package booking.modules.booking.outbound.persistence
 import booking.models.Booking
 
 /** What writing a booking into an advisor's slot came to. */
-internal sealed class SlotResult {
+sealed class SlotResult {
     /** The row was written. */
     class Booked(val booking: Booking) : SlotResult()
 

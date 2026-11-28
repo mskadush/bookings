@@ -8,7 +8,7 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.select
 
 /** The customer row, created on first sight, then locked: one confirm per customer at a time. */
-internal fun BranchTx.lockCustomer(subject: String, email: String): CustomerId {
+fun BranchTx.lockCustomer(subject: String, email: String): CustomerId {
     // TODO: MS - What does lockCustomer do? what is insertIgnore?
     Customers.insertIgnore {
         it[externalSubject] = subject

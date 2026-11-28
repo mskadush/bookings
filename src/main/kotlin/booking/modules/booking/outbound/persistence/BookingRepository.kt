@@ -13,12 +13,11 @@ import booking.modules.booking.outbound.persistence.models.AppointmentTypes
 import booking.modules.booking.outbound.persistence.models.BookingRow
 import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.models.Customers
-import booking.platform.infrastructure.ktor.conflict
-import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.persistence.Violation
 import booking.platform.infrastructure.persistence.attempt
 import booking.platform.infrastructure.persistence.columns.overlaps
 import booking.platform.infrastructure.persistence.violation
+import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -31,10 +30,11 @@ import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import za.skadush.framework.models.ModulithException
 import java.time.Instant
 import java.time.LocalDate
 
-internal fun ResultRow.booking() = Booking(
+fun ResultRow.booking() = Booking(
     BookingId(this[Bookings.id]),
     BranchId(this[Bookings.branchId]),
     AdvisorId(this[Bookings.advisorId]),
@@ -44,13 +44,13 @@ internal fun ResultRow.booking() = Booking(
 )
 
 // A booking with the skill its type needs and the customer who owns it.
-internal val BOOKING_ROWS = Bookings.join(AppointmentTypes, JoinType.INNER, Bookings.typeId, AppointmentTypes.id)
+val BOOKING_ROWS = Bookings.join(AppointmentTypes, JoinType.INNER, Bookings.typeId, AppointmentTypes.id)
     .join(Customers, JoinType.INNER, Bookings.customerId, Customers.id)
 
 // Locks only the booking row, not the type or the customer.
-internal val LOCK_BOOKING = ForUpdateOption.PostgreSQL.ForUpdate(null, Bookings)
+val LOCK_BOOKING = ForUpdateOption.PostgreSQL.ForUpdate(null, Bookings)
 
-internal fun ResultRow.row() = BookingRow(
+fun ResultRow.row() = BookingRow(
     booking(), this[Bookings.period], this[Bookings.localDate], SkillId(this[AppointmentTypes.skillId]),
     this[Customers.externalSubject],
 )
@@ -58,16 +58,22 @@ internal fun ResultRow.row() = BookingRow(
 /** The branch of a booking. It never changes, so it is read before the branch lock is taken. */
 fun ReadTx.branchOf(bookingId: BookingId): BranchId =
     Bookings.select(Bookings.branchId).where { Bookings.id eq bookingId.value }.firstOrNull()
-        ?.let { BranchId(it[Bookings.branchId]) } ?: throw notFound("booking")
+        ?.let { BranchId(it[Bookings.branchId]) }
+        ?: throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "booking_not_found",
+            displayMessage = "That booking does not exist.",
+            message = "Booking id matches no row when reading its branch",
+        )
 
 /** The booking of this branch, locked for the rest of the transaction, or null when there is none. */
-internal fun BranchTx.lockedRow(id: BookingId): BookingRow? = BOOKING_ROWS.selectAll()
+fun BranchTx.lockedRow(id: BookingId): BookingRow? = BOOKING_ROWS.selectAll()
     .where { (Bookings.id eq id.value) and (Bookings.branchId eq branchId.value) }
     .forUpdate(LOCK_BOOKING)
     .firstOrNull()?.row()
 
 /** The customer's booking on a local day that is not cancelled, if any. */
-internal fun BranchTx.bookingOn(customerId: CustomerId, day: LocalDate): Booking? = Bookings.selectAll()
+fun BranchTx.bookingOn(customerId: CustomerId, day: LocalDate): Booking? = Bookings.selectAll()
     .where {
         (Bookings.customerId eq customerId.value) and (Bookings.localDate eq day) and (Bookings.status neq "CANCELLED")
     }
@@ -78,7 +84,7 @@ internal fun BranchTx.bookingOn(customerId: CustomerId, day: LocalDate): Booking
  *
  * Narrow to one advisor with [advisorId] (null is every advisor).
  */
-internal fun BranchTx.confirmedRows(advisorId: AdvisorId?, within: Span, after: Instant): List<BookingRow> {
+fun BranchTx.confirmedRows(advisorId: AdvisorId?, within: Span, after: Instant): List<BookingRow> {
     val anyAdvisor = if (advisorId == null) Op.TRUE else Bookings.advisorId eq advisorId.value
     return BOOKING_ROWS.selectAll()
         .where {
@@ -93,13 +99,20 @@ internal fun BranchTx.confirmedRows(advisorId: AdvisorId?, within: Span, after: 
 }
 
 /** Moves a CONFIRMED row to a new status and returns it. The caller publishes the event. */
-internal fun BranchTx.setStatus(row: BookingRow, status: String): Booking {
+fun BranchTx.setStatus(row: BookingRow, status: String): Booking {
     val next = row.view.version + 1
     val rows = Bookings.update({ row.versionIs() }) {
         it[Bookings.status] = status
         it[version] = next
     }
-    if (rows == 0) throw conflict("stale_version")
+    if (rows == 0) {
+        throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "stale_version",
+            displayMessage = "The booking changed since you loaded it. Reload and try again.",
+            message = "Status update matched no row at the expected version",
+        )
+    }
     return Booking(
         row.view.id, branchId, row.view.advisorId, row.view.typeId, row.view.start, row.view.end,
         row.view.localDate, status, next,
@@ -118,7 +131,7 @@ private fun written(write: () -> Booking): SlotResult = try {
 }
 
 /** Inserts a CONFIRMED booking for [advisorId], or says why the advisor or the customer's day is taken. */
-internal fun BranchTx.insertBooking(
+fun BranchTx.insertBooking(
     customerId: CustomerId,
     advisorId: AdvisorId,
     typeId: AppointmentTypeId,
@@ -139,7 +152,7 @@ internal fun BranchTx.insertBooking(
 }
 
 /** Gives the booking to [advisorId] at [to], or says why that advisor or the customer's day is taken. */
-internal fun BranchTx.moveBooking(row: BookingRow, advisorId: AdvisorId, to: Target): SlotResult = written {
+fun BranchTx.moveBooking(row: BookingRow, advisorId: AdvisorId, to: Target): SlotResult = written {
     val rows = attempt {
         Bookings.update({ row.versionIs() }) {
             it[Bookings.advisorId] = advisorId.value

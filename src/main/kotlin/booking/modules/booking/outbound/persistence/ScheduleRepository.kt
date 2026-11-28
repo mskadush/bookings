@@ -13,16 +13,16 @@ import booking.modules.booking.outbound.persistence.models.AdvisorShifts
 import booking.modules.booking.outbound.persistence.models.Advisors
 import booking.modules.booking.outbound.persistence.models.Closures
 import booking.modules.booking.outbound.persistence.models.OpeningHours
-import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.persistence.columns.overlaps
+import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insertReturning
-import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.upsert
+import za.skadush.framework.models.ModulithException
 import java.time.DayOfWeek
 
 /** Sets one weekday's hours. Every write here needs the exclusive branch lock. */
@@ -51,7 +51,14 @@ fun BranchTx.removeClosure(closureId: ClosureId) {
     requireExclusive()
     val branch = branchId.value
     val rows = Closures.deleteWhere { (Closures.id eq closureId.value) and (Closures.branchId eq branch) }
-    if (rows == 0) throw notFound("closure")
+    if (rows == 0) {
+        throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "closure_not_found",
+            displayMessage = "That closure does not exist at this branch.",
+            message = "No closure row matched the id and branch on delete",
+        )
+    }
 }
 
 /** Adds a shift or leave for an advisor of this branch and returns its id. */
@@ -72,7 +79,14 @@ fun BranchTx.removeShift(advisorId: AdvisorId, shiftId: ShiftId) {
     val advisor = advisorId.value
     val shift = shiftId.value
     val rows = AdvisorShifts.deleteWhere { (AdvisorShifts.id eq shift) and (AdvisorShifts.advisorId eq advisor) }
-    if (rows == 0) throw notFound("shift")
+    if (rows == 0) {
+        throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "shift_not_found",
+            displayMessage = "That shift does not exist for this advisor.",
+            message = "No shift row matched the id and advisor on delete",
+        )
+    }
 }
 
 /** The closures of a branch that overlap [window], oldest first. */
@@ -87,7 +101,14 @@ fun ReadTx.closures(branchId: BranchId, window: Span): List<Closure> = Closures.
 /** The shifts and leave of one advisor of the branch that overlap [window]. */
 fun ReadTx.shiftsOf(branchId: BranchId, advisorId: AdvisorId, window: Span): List<Shift> {
     val here = (Advisors.id eq advisorId.value) and (Advisors.branchId eq branchId.value)
-    if (Advisors.selectAll().where { here }.empty()) throw notFound("advisor")
+    if (Advisors.selectAll().where { here }.empty()) {
+        throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "advisor_not_found",
+            displayMessage = "That advisor is not at this branch.",
+            message = "Advisor id does not belong to the branch on shift list",
+        )
+    }
     return AdvisorShifts.selectAll()
         .where { (AdvisorShifts.advisorId eq advisorId.value) and (AdvisorShifts.period overlaps window) }
         .orderBy(AdvisorShifts.period to SortOrder.ASC, AdvisorShifts.id to SortOrder.ASC)

@@ -21,9 +21,8 @@ import booking.modules.booking.outbound.persistence.models.Bookings
 import booking.modules.booking.outbound.persistence.models.Branches
 import booking.modules.booking.outbound.persistence.models.Closures
 import booking.modules.booking.outbound.persistence.models.OpeningHours
-import booking.platform.infrastructure.ktor.conflict
-import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.persistence.columns.overlaps
+import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -35,6 +34,7 @@ import org.jetbrains.exposed.v1.core.exists
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import za.skadush.framework.models.ModulithException
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
@@ -42,7 +42,7 @@ import java.util.UUID
 
 private class ShiftRow(val advisorId: AdvisorId, val kind: String, val span: Span)
 
-internal fun ResultRow.type() = AppointmentType(
+fun ResultRow.type() = AppointmentType(
     AppointmentTypeId(this[AppointmentTypes.id]),
     this[AppointmentTypes.name],
     this[AppointmentTypes.durationMinutes],
@@ -63,7 +63,12 @@ fun ReadTx.branchInfo(branchId: BranchId): BranchInfo =
         ?.let {
             val lead = Duration.ofMinutes(it[Banks.minLeadMinutes].toLong())
             BranchInfo(ZoneId.of(it[Branches.timeZone]), Rules(it[Banks.bookingWindowDays], lead))
-        } ?: throw notFound("branch")
+        } ?: throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "branch_not_found",
+            displayMessage = "That branch does not exist.",
+            message = "Branch row to read the rules from was not found",
+        )
 
 /** All appointment types by name. */
 fun ReadTx.appointmentTypes(): List<AppointmentType> =
@@ -72,7 +77,12 @@ fun ReadTx.appointmentTypes(): List<AppointmentType> =
 /** The appointment type, or 422. Runs inside a transaction. */
 fun ReadTx.appointmentType(id: AppointmentTypeId): AppointmentType =
     AppointmentTypes.selectAll().where { AppointmentTypes.id eq id.value }.firstOrNull()?.type()
-        ?: throw conflict("unknown_type")
+        ?: throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "unknown_type",
+            displayMessage = "That appointment type does not exist.",
+            message = "Appointment type id matches no row",
+        )
 
 /** Reads the inputs of one branch, skill and local day. Runs inside a transaction. */
 fun ReadTx.loadDay(branchId: BranchId, skillId: SkillId, branch: BranchInfo, day: LocalDate): DayData {

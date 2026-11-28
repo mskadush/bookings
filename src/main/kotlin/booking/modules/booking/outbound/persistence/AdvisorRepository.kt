@@ -6,7 +6,7 @@ import booking.models.BranchId
 import booking.models.SkillId
 import booking.modules.booking.outbound.persistence.models.AdvisorSkills
 import booking.modules.booking.outbound.persistence.models.Advisors
-import booking.platform.infrastructure.ktor.notFound
+import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
@@ -15,6 +15,7 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
+import za.skadush.framework.models.ModulithException
 
 /** Gives an advisor of this branch a skill. Repeating it is fine. */
 fun BranchTx.grantSkill(advisorId: AdvisorId, skillId: SkillId) {
@@ -42,11 +43,18 @@ fun BranchTx.setActive(advisorId: AdvisorId, active: Boolean) {
     Advisors.update({ Advisors.id eq advisorId.value }) { it[Advisors.active] = active }
 }
 
-internal fun BranchTx.advisorHere(advisorId: AdvisorId) {
+fun BranchTx.advisorHere(advisorId: AdvisorId) {
     val found = Advisors.select(Advisors.id)
         .where { (Advisors.id eq advisorId.value) and (Advisors.branchId eq branchId.value) }
         .empty()
-    if (found) throw notFound("advisor")
+    if (found) {
+        throw ModulithException(
+            statusCode = HttpStatusCode.Conflict,
+            errorCode = "advisor_not_found",
+            displayMessage = "That advisor is not at this branch.",
+            message = "Advisor id does not belong to the locked branch",
+        )
+    }
 }
 
 /** The advisors of a branch with their skills. */

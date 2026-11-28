@@ -4,7 +4,7 @@ import org.jetbrains.exposed.v1.core.ColumnType
 
 // Generic Exposed column type configured by lambdas; shared by the hand-written Postgres column types.
 
-internal class PgType<T : Any>(
+class PgType<T : Any>(
     private val sql: String,
     private val read: (Any) -> T,
     private val write: (T) -> Any = { it },

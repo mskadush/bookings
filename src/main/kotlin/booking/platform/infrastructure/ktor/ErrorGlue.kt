@@ -48,9 +48,18 @@ private const val SERVER_ERROR = 500
 // Parse failures keep their 400; an id that points at nothing is a conflict, not a server fault.
 private fun known(cause: Exception): ModulithException? = when {
     cause is ModulithException -> cause
-    cause is IllegalArgumentException || cause is DateTimeException ->
-        refusal(HttpStatusCode.BadRequest, "invalid_request")
-    cause is ExposedSQLException && cause.violation == Violation.MISSING_REFERENCE -> conflict("unknown_reference")
+    cause is IllegalArgumentException || cause is DateTimeException -> ModulithException(
+        statusCode = HttpStatusCode.BadRequest,
+        errorCode = "invalid_request",
+        displayMessage = "The request could not be read.",
+        message = "A request parameter or body field could not be parsed",
+    )
+    cause is ExposedSQLException && cause.violation == Violation.MISSING_REFERENCE -> ModulithException(
+        statusCode = HttpStatusCode.Conflict,
+        errorCode = "unknown_reference",
+        displayMessage = "The request points at something that does not exist.",
+        message = "A write referenced a row that does not exist",
+    )
     else -> null
 }
 

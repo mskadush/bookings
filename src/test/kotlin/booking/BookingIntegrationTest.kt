@@ -164,7 +164,7 @@ private class RoutesCases {
 
     init {
         db.exec(
-            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
                 "VALUES ('route-staff', ?, '2029-01-01', '2031-01-01', 'manager')",
             f.branchId,
         )
@@ -267,7 +267,7 @@ private class RoutesCases {
     fun `changing opening hours displaces a booking that falls outside them`() = app {
         val g = Fixture(db)
         db.exec(
-            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
                 "VALUES ('route-staff', ?, '2029-01-01', '2031-01-01', 'manager')",
             g.branchId,
         )
@@ -309,7 +309,7 @@ private class RoutesCases {
     fun `a manager reads closures, advisors and shifts, and a clerk gets 403`() = app {
         val g = Fixture(db)
         db.exec(
-            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
                 "VALUES ('read-boss', ?, '2029-01-01', '2031-01-01', 'manager'), " +
                 "('read-clerk', ?, '2029-01-01', '2031-01-01', 'staff')",
             g.branchId, g.branchId,
@@ -369,14 +369,14 @@ private class AuthCases {
     private fun assign(
         subject: String,
         branchId: BranchId,
-        role: String,
+        permissionSet: String,
         from: String = "2029-01-01",
         to: String = "2031-01-01",
     ) {
         db.exec(
-            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
                 "VALUES (?, ?, ?::date, ?::date, ?)",
-            subject, branchId, from, to, role,
+            subject, branchId, from, to, permissionSet,
         )
     }
 
@@ -437,7 +437,7 @@ private class AuthCases {
         assertTrue("booking_not_found" in unknown.bodyAsText())
     }
 
-    fun `schedule reads need the manager role at the branch, the staff role is refused`() = app {
+    fun `schedule reads need the manager permission set at the branch, the staff one is refused`() = app {
         assign("desk", f.branchId, "staff")
         assign("boss", f.branchId, "manager")
         val path = "/staff/branches/${f.branchId}/closures?from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:00Z"
@@ -448,9 +448,9 @@ private class AuthCases {
         assertEquals(HttpStatusCode.OK, allowed.status)
     }
 
-    fun `a token without a staff role is 403 even with an assignment`() = app {
-        assign("norole", f.branchId, "manager")
-        assertEquals(HttpStatusCode.Forbidden, cancel(staffIdp.token("norole", roles = emptyList())).status)
+    fun `a token without a staff permission set is 403 even with an assignment`() = app {
+        assign("nosets", f.branchId, "manager")
+        assertEquals(HttpStatusCode.Forbidden, cancel(staffIdp.token("nosets", roles = emptyList())).status)
     }
 
     fun `assigned staff reach the calendar and cancel, using the booking's own branch`() = app {
@@ -489,7 +489,7 @@ private class AuthCases {
         assertEquals(HttpStatusCode.OK, res.status)
         val got = Json.parseToJsonElement(res.bodyAsText()).jsonObject["items"]!!.jsonArray.map {
             val branch = it.jsonObject["branchId"]!!.jsonPrimitive.content.let { id -> BranchId(UUID.fromString(id)) }
-            branch to it.jsonObject["role"]!!.jsonPrimitive.content
+            branch to it.jsonObject["permissionSet"]!!.jsonPrimitive.content
         }
         assertEquals(setOf(f.branchId to "staff", elsewhere.branchId to "manager"), got.toSet())
     }
@@ -563,7 +563,7 @@ private class SseCases {
     fun `a staff stream over HTTP receives the change`() {
         val g = Fixture(db)
         db.exec(
-            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role) " +
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
                 "VALUES ('sse-staff', ?, '2029-01-01', '2031-01-01', 'staff')",
             g.branchId,
         )
@@ -1194,7 +1194,7 @@ private class MigrationsCases {
     fun `seed and rerun are applied once`() {
         assertEquals(50, db.count("SELECT count(*) FROM branch WHERE name LIKE 'Branch %'"))
         db.migrate()
-        assertEquals(migrationFiles(), db.count("SELECT count(*) FROM schema_migration"))
+        assertEquals(migrationFiles(), db.count("SELECT count(*) FROM flyway_schema_history WHERE success"))
     }
 
     fun `uuidv7 makes a version 7 RFC variant id from the current time`() {
@@ -1273,8 +1273,8 @@ private class AuthorizerCases {
         testRoot(db).booking.authorizerBoot.boot()
         assertEquals(Operations.all.size, db.count("SELECT count(*) FROM authz_operation"))
         assertEquals(1, db.count("SELECT count(*) FROM authz_seed_ledger"))
-        assertEquals(2, db.count("SELECT count(*) FROM authz_role_grant WHERE role = 'staff'"))
-        assertEquals(4, db.count("SELECT count(*) FROM authz_role_grant WHERE role = 'manager'"))
+        assertEquals(2, db.count("SELECT count(*) FROM authz_permission_set_grant WHERE permission_set = 'staff'"))
+        assertEquals(4, db.count("SELECT count(*) FROM authz_permission_set_grant WHERE permission_set = 'manager'"))
     }
 
     fun `a declared operation without a catalogue row refuses boot`() {
@@ -1356,11 +1356,11 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         test("staff with no assignment get 409 booking_not_found on an unknown booking, before the branch check") {
             auth.value.`staff with no assignment get 409 booking_not_found on an unk`()
         }
-        test("schedule reads need the manager role at the branch, the staff role is refused") {
-            auth.value.`schedule reads need the manager role at the branch, the staff role is refused`()
+        test("schedule reads need the manager permission set at the branch, the staff one is refused") {
+            auth.value.`schedule reads need the manager permission set at the branch, the staff one is refused`()
         }
-        test("a token without a staff role is 403 even with an assignment") {
-            auth.value.`a token without a staff role is 403 even with an assignment`()
+        test("a token without a staff permission set is 403 even with an assignment") {
+            auth.value.`a token without a staff permission set is 403 even with an assignment`()
         }
         test("assigned staff reach the calendar and cancel, using the booking's own branch") {
             auth.value.`assigned staff reach the calendar and cancel, using the booking's own branch`()

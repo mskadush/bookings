@@ -8,15 +8,15 @@ import za.skadush.framework.http.openapi.resourceParameters
 import za.skadush.framework.http.openapi.responds
 import kotlin.reflect.KType
 
-internal const val JSON = "application/json"
-internal const val EVENT_STREAM = "text/event-stream"
+const val JSON = "application/json"
+const val EVENT_STREAM = "text/event-stream"
 
 /**
  * Documents this route for the OpenAPI document: its operation id, the path and query parameters of [R], the JSON
  * [request] body if it has one, and the [response] body with its success [status]. An [eventStream] route answers
  * `text/event-stream` instead of JSON.
  */
-internal inline fun <reified R : Any> Route.documented(
+inline fun <reified R : Any> Route.documented(
     id: String,
     response: KType? = null,
     request: KType? = null,

@@ -25,7 +25,7 @@ import za.skadush.framework.http.receiveBody
 import kotlin.reflect.typeOf
 
 /** Manager routes on one advisor: shifts, skills and the active switch. */
-internal fun Route.advisorRoutes(policies: BranchPolicies, schedule: ScheduleService, advisors: AdvisorService) {
+fun Route.advisorRoutes(policies: BranchPolicies, schedule: ScheduleService, advisors: AdvisorService) {
     val manage = Access.Policy(policies.manage)
     // TODO: MS - Please add some space between blocks of logic. it's hard to read a wall of text.
     // TODO: MS - ShiftCreateResource, etc. can be defines once and used to derive the name of the operation, no?

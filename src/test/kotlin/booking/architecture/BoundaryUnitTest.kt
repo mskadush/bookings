@@ -24,7 +24,7 @@ private val SCHEDULE_WRITE = Regex(
         "(insert|insertIgnore|upsert|update|deleteWhere)\\b",
 )
 private val SCHEDULE_REPOSITORIES = setOf("ScheduleRepository", "AdvisorRepository")
-private val BUILDS_BRANCH_TX = Regex("(?<![A-Za-z])BranchTx\\(")
+private val BUILDS_BRANCH_TX = Regex("(?<![A-Za-z])(BranchTx|ReadTx)\\(")
 private val LOCKS_BRANCH = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.for(Update|Share)")
 private val OUTBOX_WRITE = Regex("\\b(Outbox|Audit)\\.insert\\b")
 private val CONSTRUCTOR_NAMES =
@@ -48,6 +48,10 @@ private val ROUTING_BUILDERS = Regex("^io\\.ktor\\.server\\.routing\\.(get|post|
 private val CTX_FIRST = Regex("suspend fun (\\w+)\\((?!\\s*ctx: RequestContext)")
 private val MUTATING_SERVICES =
     setOf("AdvisorService", "ScheduleService", "BookingChangeService", "BookingConfirmService")
+private val STRING_LITERAL = Regex("\"(\\\\.|[^\"\\\\])*\"")
+private val ROLE_WORD = Regex("(?i)role")
+private val MESSAGE_ARGUMENT = Regex("(?<![A-Za-z.])message\\s*=\\s*([^\\n]*)")
+private val PLAIN_LITERAL = Regex("^\"[^\"$\\\\]*\",?$")
 private val SYSTEM_ENTRY_POINTS = setOf("OutboxMain", "BookingListener")
 
 /**
@@ -129,6 +133,29 @@ private fun routingBuilders() = main.filter { it.inLayer("inbound") }.flatMap { 
 private fun serviceFunctionsWithoutCtx() = main.filter { it.inLayer("domain") && it.name in MUTATING_SERVICES }
     .flatMap { f -> CTX_FIRST.findAll(f.text).map { "${f.name}: ${it.groupValues[1]}" }.toList() }
 
+// The identity provider's claim is the one place that may say role; the code speaks of permission sets.
+private fun roleVocabulary() = main.filter { it.name != "Jwt" }.flatMap { f ->
+    f.code().filter { ROLE_WORD.containsMatchIn(it.replace(STRING_LITERAL, "\"\"")) }.map { "${f.name}: ${it.trim()}" }
+}
+
+// Messages are grepped to find their throw site, so each is a plain literal that appears once.
+private fun exceptionMessages(): List<String> {
+    val all = main.filter { "ModulithException(" in it.text }.flatMap { f ->
+        MESSAGE_ARGUMENT.findAll(f.text).map { f.name to it.groupValues[1].trim() }.toList()
+    }
+    val notLiteral = all.filterNot { PLAIN_LITERAL.matches(it.second) }.map { "${it.first}: ${it.second}" }
+    val repeated = all.groupBy { it.second }.filterValues { it.size > 1 }.map { "repeated: ${it.key}" }
+    return notLiteral + repeated
+}
+
+// A domain model checks its own field constraints when built, so a broken one never travels further.
+private fun uncheckedDomainModels() = main.filter { it.inLayer("domain/models") }.flatMap { f ->
+    f.classes(includeNested = false)
+        .filterNot { Regex("\\b(sealed|abstract|enum)\\s+class\\s+${it.name}\\b").containsMatchIn(it.text) }
+        .filterNot { "@Serializable" in it.text && "requireValidDomain(serializer(), this)" in it.text }
+        .map { "${f.name}: ${it.name}" }
+}
+
 private fun forSystemUses() = main.filter { "forSystem" in it.text && it.name !in SYSTEM_ENTRY_POINTS }.map { it.name }
 
 private fun eventFiles() = main.filter { it.inLayer("domain/models") }.flatMap { f ->
@@ -142,7 +169,7 @@ private fun eventFiles() = main.filter { it.inLayer("domain/models") }.flatMap {
 }
 
 /** Every rule is a list of offenders; a rule holds when its list is empty. */
-internal val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
+val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
     "layout:file-is-placed" to ::misplaced,
     "layout:domain-no-inbound" to ::domainImportsInbound,
     "layout:platform-no-module" to ::platformImportsModules,
@@ -152,7 +179,7 @@ internal val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
     },
     "layout:domain-no-driver" to { driverImports(main.filter { it.inLayer("domain") }) },
     "layout:no-driver-in-models" to { driverImports(models, listOf("io.ktor")) },
-    "invariant-1:only-BranchLock-builds-BranchTx-and-locks-branches" to ::branchLocking,
+    "invariant-1:only-BranchLock-builds-BranchTx-and-ReadTx-and-locks-branches" to ::branchLocking,
     "invariant-2:schedule-writes-only-in-BranchTx-functions-of-the-schedule-repositories" to ::scheduleWrites,
     "invariant-3:outbox-and-audit-written-only-by-their-repositories" to ::outboxWrites,
     "wiring:collaborators-built-only-in-wiring-files" to ::constructedOutsideWiring,
@@ -165,6 +192,9 @@ internal val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
     "inbound:no-routing-builders-imported" to ::routingBuilders,
     "services:mutating-service-functions-take-ctx-first" to ::serviceFunctionsWithoutCtx,
     "services:forSystem-only-in-system-entry-points" to ::forSystemUses,
+    "naming:role-only-in-Jwt" to ::roleVocabulary,
+    "errors:exception-message-is-a-unique-literal" to ::exceptionMessages,
+    "models:every-domain-model-validates-itself-in-init" to ::uncheckedDomainModels,
     "events:one-event-class-per-file-ending-Event" to ::eventFiles,
 )
 

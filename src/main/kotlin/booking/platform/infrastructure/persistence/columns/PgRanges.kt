@@ -16,7 +16,7 @@ import java.time.OffsetDateTime
 
 private val OFFSET_HOURS_ONLY = Regex("[+-]\\d{2}$")
 
-internal fun parseInstant(text: String): Instant {
+fun parseInstant(text: String): Instant {
     val iso = text.trim('"').replace(' ', 'T').let { if (OFFSET_HOURS_ONLY.containsMatchIn(it)) "$it:00" else it }
     return OffsetDateTime.parse(iso).toInstant()
 }

@@ -21,9 +21,10 @@ import booking.modules.booking.outbound.persistence.reading
 import booking.modules.booking.outbound.persistence.setStatus
 import booking.platform.infrastructure.auth.CUSTOMER
 import booking.platform.infrastructure.auth.who
-import booking.platform.infrastructure.ktor.notFound
 import booking.platform.infrastructure.persistence.Db
+import io.ktor.http.HttpStatusCode
 import za.skadush.framework.context.RequestContext
+import za.skadush.framework.models.ModulithException
 import java.time.Clock
 import java.time.Instant
 
@@ -45,10 +46,24 @@ class BookingChangeService(
 
     /** Staff close a past booking as COMPLETED or NO_SHOW. Both keep the time. */
     suspend fun finish(ctx: RequestContext, id: BookingId, version: Int, status: String): Booking {
-        if (status != "COMPLETED" && status != "NO_SHOW") throw conflict("bad_status")
+        if (status != "COMPLETED" && status != "NO_SHOW") {
+            throw ModulithException(
+                statusCode = HttpStatusCode.Conflict,
+                errorCode = "bad_status",
+                displayMessage = "Choose completed or no-show.",
+                message = "Finish status was neither COMPLETED nor NO_SHOW",
+            )
+        }
         return inBranchOf(id) {
             val row = lockRow(id, version, ctx)
-            if (row.slot.end > clock.instant()) throw conflict("not_past")
+            if (row.slot.end > clock.instant()) {
+                throw ModulithException(
+                    statusCode = HttpStatusCode.Conflict,
+                    errorCode = "not_past",
+                    displayMessage = "Only a past booking can be closed.",
+                    message = "Booking end is still in the future at finish",
+                )
+            }
             val done = setStatus(row, status)
             events.publish(this, BookingFinishedEvent(done.id, done.version, ctx.who(), status))
             done
@@ -64,11 +79,17 @@ class BookingChangeService(
             val slot = Span(start, start.plus(duration))
             val day = loadDay(branchId, row.skillId, branch, start.atZone(branch.zone).toLocalDate())
             val now = clock.instant()
-            day.rejection(slot, now)?.let { throw conflict(it) }
+            day.requireBookable(slot, now)
             val advisors = day.ignoringBookings().freeAdvisors(slot).sortedBy { it != row.view.advisorId }
             val to = Target(slot, day.day)
             val moved = firstBooked(advisors) { moveBooking(row, it, to) }
-                ?: throw conflict("slot_taken", day.freeStarts(duration, now).nearest(start, NEARBY))
+                ?: throw ModulithException(
+                    statusCode = HttpStatusCode.Conflict,
+                    errorCode = "slot_taken",
+                    displayMessage = "That time was just taken.",
+                    message = "No advisor was free for the slot at reschedule",
+                    metadata = nearbyMetadata(day.freeStarts(duration, now).nearest(start, NEARBY)),
+                )
             events.publish(this, BookingRescheduledEvent(moved.id, moved.version, ctx.who()))
             moved
         }
@@ -80,10 +101,25 @@ class BookingChangeService(
     // A stale version is re-read by the client, never retried.
     private fun BranchTx.lockRow(id: BookingId, version: Int, ctx: RequestContext): BookingRow {
         val row = lockedRow(id)?.takeUnless { ctx.caller.kind == CUSTOMER && ctx.userId != it.subject }
-            ?: throw notFound("booking")
+            ?: throw ModulithException(
+                statusCode = HttpStatusCode.Conflict,
+                errorCode = "booking_not_found",
+                displayMessage = "That booking does not exist.",
+                message = "Booking is missing or belongs to another customer at lock",
+            )
         val refusal = when {
-            row.view.version != version -> conflict("stale_version")
-            row.view.status != "CONFIRMED" -> conflict("not_confirmed")
+            row.view.version != version -> ModulithException(
+                    statusCode = HttpStatusCode.Conflict,
+                    errorCode = "stale_version",
+                    displayMessage = "The booking changed since you loaded it. Reload and try again.",
+                    message = "Booking version differs from the version the client sent",
+                )
+            row.view.status != "CONFIRMED" -> ModulithException(
+                    statusCode = HttpStatusCode.Conflict,
+                    errorCode = "not_confirmed",
+                    displayMessage = "Only a confirmed booking can change.",
+                    message = "Booking status is not CONFIRMED at change",
+                )
             else -> null
         }
         if (refusal != null) throw refusal

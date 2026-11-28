@@ -14,12 +14,12 @@ Wire codes, statuses and paths do not change. Each theme is one commit; each bat
 ## Checklist
 
 ### Batch A
-- [ ] T10 Flyway (`flyway-core`, `flyway-database-postgresql`) replaces `Migrate.kt` and advisory lock 727274; MigrationsTest reads Flyway's history, file count still derived
-- [ ] T4 `PermissionSet` value class; `role` becomes permission set in code and schema (`authz_permission_set_grant`, `staff_assignment.permission_set`, seed id `2026-11-27-initial-permission-sets`); `roles` mapped only in `Jwt.kt`; Konsist bans `role`/`roles` elsewhere
-- [ ] T1 `ModulithException` written in full at each throw site; `conflict`, `notFound`, `refusal`, `BookingErrors` deleted; Konsist: `message =` is a literal used once
-- [ ] T5 no `internal` modifiers; Konsist: `BranchTx(` and `ReadTx(` constructed only in `BranchLock.kt`
-- [ ] T12 domain models `@Serializable` with field constraints and `requireValidDomain` in `init`; Konsist rule
-- [ ] Failover: JDBC URL `connectTimeout=2&socketTimeout=10&hostRecheckSeconds=2`; `scripts/failover.sh` kill-node mode with timestamps and Patroni logs
+- [x] T10 Flyway (`flyway-core`, `flyway-database-postgresql`) replaces `Migrate.kt` and advisory lock 727274; MigrationsTest reads Flyway's history, file count still derived
+- [x] T4 `PermissionSet` value class; `role` becomes permission set in code and schema (`authz_permission_set_grant`, `staff_assignment.permission_set`, seed id `2026-11-27-initial-permission-sets`); `roles` mapped only in `Jwt.kt`; Konsist bans `role`/`roles` elsewhere
+- [x] T1 `ModulithException` written in full at each throw site; `conflict`, `notFound`, `refusal`, `BookingErrors` deleted; Konsist: `message =` is a literal used once
+- [x] T5 no `internal` modifiers; Konsist: `BranchTx(` and `ReadTx(` constructed only in `BranchLock.kt`
+- [x] T12 domain models `@Serializable` with field constraints and `requireValidDomain` in `init`; Konsist rule
+- [x] Failover: JDBC URL `connectTimeout=2&socketTimeout=10&hostRecheckSeconds=2`; `scripts/failover.sh` kill-node mode with timestamps and Patroni logs
 
 ### Batch B
 - [ ] T3 paging in the query for the seven list endpoints; keyset batches of 200 in reconcile; Konsist on `List` repository functions

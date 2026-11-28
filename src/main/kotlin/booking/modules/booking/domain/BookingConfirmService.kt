@@ -4,9 +4,9 @@ import booking.models.AppointmentType
 import booking.models.Booking
 import booking.modules.booking.domain.models.BookingConfirmedEvent
 import booking.modules.booking.domain.models.BranchInfo
+import booking.modules.booking.domain.models.ConfirmRequest
 import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
-import booking.modules.booking.domain.models.ConfirmRequest
 import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.persistence.BranchLock
 import booking.modules.booking.outbound.persistence.BranchTx
@@ -17,7 +17,9 @@ import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.insertBooking
 import booking.modules.booking.outbound.persistence.loadDay
 import booking.modules.booking.outbound.persistence.lockCustomer
+import io.ktor.http.HttpStatusCode
 import za.skadush.framework.context.RequestContext
+import za.skadush.framework.models.ModulithException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -48,9 +50,15 @@ class BookingConfirmService(
         val existing = bookingOn(customerId, day.day)
         if (existing != null) return replayOrRefuse(existing, req, slot)
         val now = clock.instant()
-        day.rejection(slot, now)?.let { throw conflict(it) }
+        day.requireBookable(slot, now)
         val booking = firstBooked(day.freeAdvisors(slot)) { insertBooking(customerId, it, type.id, slot, day.day) }
-            ?: throw conflict("slot_taken", nearbyTimes(type, branch, day, start, now))
+            ?: throw ModulithException(
+                statusCode = HttpStatusCode.Conflict,
+                errorCode = "slot_taken",
+                displayMessage = "That time was just taken.",
+                message = "No advisor was free for the slot at confirm",
+                metadata = nearbyMetadata(nearbyTimes(type, branch, day, start, now)),
+            )
         events.publish(this, BookingConfirmedEvent(booking.id, booking.version, "customer:$customerId"))
         return booking
     }
@@ -72,6 +80,11 @@ class BookingConfirmService(
         ) {
             existing
         } else {
-            throw conflict("one_booking_per_day")
+            throw ModulithException(
+                statusCode = HttpStatusCode.Conflict,
+                errorCode = "one_booking_per_day",
+                displayMessage = "You already have a booking that day.",
+                message = "Customer holds a different live booking on this day than the confirm request",
+            )
         }
 }

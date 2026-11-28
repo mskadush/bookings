@@ -37,7 +37,7 @@ class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
 }
 
 /** Runs [block] under a savepoint inside the open transaction: a SQL failure undoes only [block]. */
-internal fun <T> attempt(block: () -> T): T = transaction { block() }
+fun <T> attempt(block: () -> T): T = transaction { block() }
 
 /** A pool beats the bare driver: a connection per request would pay login every time. */
 fun connect(cfg: DbConfig): Db = Db(
