@@ -30,16 +30,16 @@ defaults; the code sets no cache or rate-limit options.
 
 ## Staff assignment (`StaffAccessService.kt:36`, `StaffAccessRepository.kt`)
 
-The `roles` claim is a coarse gate. The branch decision comes from `staff_assignment`:
+The IdP's `roles` claim (read only in `Jwt.kt`, mapped to permission sets) is a coarse gate. The branch decision comes from `staff_assignment`:
 
 ```sql
-SELECT role FROM staff_assignment
+SELECT permission_set FROM staff_assignment
 WHERE staff_subject = ? AND branch_id = ? AND valid_from <= ? AND valid_to >= ?
-ORDER BY (role = 'manager') DESC LIMIT 1
+ORDER BY (permission_set = 'manager') DESC LIMIT 1
 ```
 
 - Callers pass a branch loaded from the booking (booking routes) or the path (branch routes), never a client body field.
-- The role's permissions come from the authorizer catalogue (`authz_*` tables, seeded once through `authz_seed_ledger`).
+- The permission set's permissions come from the authorizer catalogue (`authz_*` tables, seeded once through `authz_seed_ledger`).
   A route needs the permission of its operation on the branch, else 403 `forbidden_<permission>`
   (`forbidden_booking_change`, `forbidden_calendar_read`, `forbidden_schedule_read`, `forbidden_schedule_write`).
   Schedule routes need `manager`; `staff` holds `booking.change` and `calendar.read`. Boot fails if a declared

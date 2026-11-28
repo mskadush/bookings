@@ -31,7 +31,7 @@ JOIN branch b ON b.id = a.branch_id,
      generate_series(current_date::timestamp, (current_date + 119)::timestamp, interval '1 day') d
 WHERE extract(isodow FROM d) <= 5;
 
-INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, role)
+INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set)
 SELECT staff_subject, branch_id, current_date, current_date + 365,
        CASE WHEN staff_subject LIKE '%-1' THEN 'manager' ELSE 'staff' END
 FROM advisor;

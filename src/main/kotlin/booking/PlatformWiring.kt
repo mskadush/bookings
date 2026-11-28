@@ -1,6 +1,7 @@
 package booking
 
 import booking.platform.infrastructure.auth.AuthSetup
+import booking.platform.infrastructure.auth.claimVocabulary
 import booking.platform.infrastructure.auth.jwks
 import booking.platform.infrastructure.config.AppConfig
 import booking.platform.infrastructure.persistence.Db
@@ -9,7 +10,6 @@ import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.Bucket
 import za.skadush.framework.authz.AuthzEngine
 import za.skadush.framework.context.ContextGate
-import za.skadush.framework.context.RoleVocabulary
 import za.skadush.framework.http.EdgeKit
 import java.time.Clock
 import java.time.Duration
@@ -53,7 +53,7 @@ class PlatformWiring(val config: AppConfig, private val overrides: WiringOverrid
             .build()
         EdgeKit(
             gate = ContextGate(engine),
-            vocabulary = RoleVocabulary(),
+            vocabulary = claimVocabulary(),
             rateLimitBucket = { key -> buckets.computeIfAbsent(key) { Bucket.builder().addLimit(limit).build() } },
             maxBodyBytes = MAX_BODY_BYTES,
             activeProfiles = emptySet(),

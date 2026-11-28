@@ -16,10 +16,10 @@ object AuthzOperations : Table("authz_operation") {
     override val primaryKey = PrimaryKey(id)
 }
 
-object AuthzRoleGrants : Table("authz_role_grant") {
-    val role = text("role")
+object AuthzPermissionSetGrants : Table("authz_permission_set_grant") {
+    val permissionSet = text("permission_set")
     val permissionId = text("permission_id")
-    override val primaryKey = PrimaryKey(role, permissionId)
+    override val primaryKey = PrimaryKey(permissionSet, permissionId)
 }
 
 object AuthzSeedLedger : Table("authz_seed_ledger") {

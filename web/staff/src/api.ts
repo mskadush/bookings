@@ -28,7 +28,7 @@ export async function act(id: string, what: 'cancel' | { status: 'COMPLETED' | '
   return true
 }
 
-export type Assignment = { branchId: string; role: string }
+export type Assignment = { branchId: string; permissionSet: string }
 
 /** The caller's staff assignments valid today, ordered by branch. */
 export async function me(): Promise<Assignment[]> {

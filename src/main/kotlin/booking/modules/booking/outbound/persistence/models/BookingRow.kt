@@ -11,7 +11,7 @@ import org.jetbrains.exposed.v1.core.eq
 import java.time.LocalDate
 
 /** A booking row read under its lock. */
-internal class BookingRow(
+class BookingRow(
     val view: Booking,
     val slot: Span,
     val day: LocalDate,

@@ -20,7 +20,7 @@ object StaffAssignments : Table("staff_assignment") {
     val branchId = javaUUID("branch_id")
     val validFrom = pgDate("valid_from")
     val validTo = pgDate("valid_to")
-    val role = text("role")
+    val permissionSet = text("permission_set")
     override val primaryKey = PrimaryKey(id)
 }
 

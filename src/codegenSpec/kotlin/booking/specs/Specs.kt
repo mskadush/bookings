@@ -18,7 +18,7 @@ object Specs : SpecSet({
 
     classSpec(Advisor::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
     classSpec(AppointmentType::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
-    classSpec(Assignment::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
+    classSpec(Assignment::class, suffix = "Response", version = "1.1.0") { intoPackage(HTTP_MODELS) }
     classSpec(Booking::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
     classSpec(BranchSummary::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }
     classSpec(Closure::class, suffix = "Response", version = "1.0.0") { intoPackage(HTTP_MODELS) }

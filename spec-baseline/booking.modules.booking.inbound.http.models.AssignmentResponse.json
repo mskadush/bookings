@@ -2,7 +2,7 @@
   "format": 1,
   "spec": "booking.modules.booking.inbound.http.models.AssignmentResponse",
   "source": "booking.models.Assignment",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "annotations": [
     {
       "type": "kotlinx.serialization.Serializable",
@@ -17,7 +17,7 @@
       "annotations": []
     },
     {
-      "name": "role",
+      "name": "permissionSet",
       "type": "kotlin.String",
       "nullable": false,
       "annotations": []

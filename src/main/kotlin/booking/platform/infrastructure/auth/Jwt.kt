@@ -1,11 +1,11 @@
 package booking.platform.infrastructure.auth
 
-import booking.platform.infrastructure.ktor.refusal
+import booking.models.PermissionSet
 import com.auth0.jwk.JwkProviderBuilder
 import com.auth0.jwt.interfaces.Payload
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
@@ -17,16 +17,27 @@ import io.ktor.server.auth.jwt.jwt
 import io.ktor.server.auth.principal
 import io.ktor.server.routing.Route
 import io.ktor.util.AttributeKey
+import za.skadush.framework.context.RequestContext
+import za.skadush.framework.context.RoleVocabulary
 import za.skadush.framework.http.Caller
 import za.skadush.framework.http.EdgeAttributes
+import za.skadush.framework.models.ModulithException
 import java.net.URI
 
 /** How one token provider verifies tokens. Production uses [jwks]; tests use a fixed key. */
 typealias AuthSetup = JWTAuthenticationProvider.Config.() -> Unit
 
-// TODO: MS - Let's abolish the term "role" (we prefer permission sets, so rbac doesn't leak into the way we write code.)
-/** A verified token: the subject, the provider it came from ([kind]), the roles it claims and its email claim. */
-class KindedPrincipal(val subject: String, val kind: String, val roles: Set<String>, val email: String?)
+/** A verified token: the subject, the provider it came from ([kind]), the permission sets it claims and its email. */
+class KindedPrincipal(val subject: String, val kind: String, val permissionSets: Set<PermissionSet>, val email: String?)
+
+/**
+ * The permission sets the caller's token claims. The identity provider calls the claim `roles` and the framework's
+ * context calls it `roles` too; this file is the only place that says so.
+ */
+val RequestContext.permissionSets: Set<PermissionSet> get() = roles.map(::PermissionSet).toSet()
+
+/** The edge kit's vocabulary of the claim the identity provider sends. */
+fun claimVocabulary() = RoleVocabulary()
 
 private val EmailKey = AttributeKey<String>("booking.customer.email")
 
@@ -35,12 +46,12 @@ fun jwks(issuer: String, url: String, audience: String): AuthSetup = {
     verifier(JwkProviderBuilder(URI(url).toURL()).build(), issuer) { withAudience(audience) }
 }
 
-// A token without a subject is no identity; the roles claim counts for staff only.
+// A token without a subject is no identity; the permission sets claim counts for staff only.
 private fun principalOf(payload: Payload, kind: String): KindedPrincipal? {
     val subject = payload.subject ?: return null
-    val claimed = payload.getClaim("roles").asList(String::class.java).orEmpty().toSet()
-    val roles = if (kind == STAFF) claimed else emptySet()
-    return KindedPrincipal(subject, kind, roles, payload.getClaim("email").asString())
+    val claimed = payload.getClaim("roles").asList(String::class.java).orEmpty().map(::PermissionSet).toSet()
+    val sets = if (kind == STAFF) claimed else emptySet()
+    return KindedPrincipal(subject, kind, sets, payload.getClaim("email").asString())
 }
 
 /** Two providers: bank customers and Entra staff. Which one may call a route is a policy, not a provider. */
@@ -63,7 +74,7 @@ private val CallerBridge = createRouteScopedPlugin("CallerBridge") {
         call.principal<KindedPrincipal>()?.let { who ->
             call.attributes.put(
                 EdgeAttributes.Caller,
-                Caller(who.subject, who.roles, ORG_ID, null, kind = who.kind),
+                Caller(who.subject, who.permissionSets.map { it.name }.toSet(), ORG_ID, null, kind = who.kind),
             )
             who.email?.let { call.attributes.put(EmailKey, it) }
         }
@@ -83,4 +94,9 @@ fun Route.signedIn(build: Route.() -> Unit) {
 
 /** The verified customer's email claim, needed only to create the customer row on first sight. */
 fun ApplicationCall.customerEmail(): String =
-    attributes.getOrNull(EmailKey) ?: throw refusal(HttpStatusCode.Unauthorized, "bad_token")
+    attributes.getOrNull(EmailKey) ?: throw ModulithException(
+        statusCode = HttpStatusCode.Unauthorized,
+        errorCode = "bad_token",
+        displayMessage = "Sign in again.",
+        message = "Customer token carries no email claim",
+    )

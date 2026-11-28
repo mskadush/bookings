@@ -13,7 +13,7 @@ const msg = ref('')
 const ac = new AbortController()
 const branches = ref<Assignment[]>([])
 const branch = ref('')
-const role = ref('')
+const permissionSet = ref('')
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { timeStyle: 'short' })
 
@@ -37,7 +37,7 @@ async function run(b: Booking, what: Parameters<typeof act>[1]) {
 async function start(a: Assignment) {
   const id = a.branchId
   branch.value = id
-  role.value = a.role
+  permissionSet.value = a.permissionSet
   await refetch()
   // The stream refetches on connect, on every event (RESYNC included) and after each reconnect.
   stream(`${API}/staff/branches/${id}/events`, token()!, refetch, ac.signal)
@@ -69,7 +69,7 @@ onUnmounted(() => ac.abort())
   </template>
   <p v-else-if="!branches.length">No branch assigned.</p>
   <template v-else-if="!branch">
-    <button v-for="a in branches" :key="a.branchId" @click="start(a)">Branch {{ a.branchId }} ({{ a.role }})</button>
+    <button v-for="a in branches" :key="a.branchId" @click="start(a)">Branch {{ a.branchId }} ({{ a.permissionSet }})</button>
   </template>
   <ul v-else>
     <li v-for="b in rows" :key="b.id">
@@ -82,5 +82,5 @@ onUnmounted(() => ac.abort())
     </li>
     <li v-if="!rows.length">No bookings.</li>
   </ul>
-  <Schedule v-if="authed && branch && role === 'manager'" :branch="branch" @changed="refetch" />
+  <Schedule v-if="authed && branch && permissionSet === 'manager'" :branch="branch" @changed="refetch" />
 </template>

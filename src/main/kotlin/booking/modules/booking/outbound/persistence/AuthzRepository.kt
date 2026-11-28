@@ -1,8 +1,9 @@
 package booking.modules.booking.outbound.persistence
 
+import booking.models.PermissionSet
 import booking.modules.booking.outbound.persistence.models.AuthzOperations
+import booking.modules.booking.outbound.persistence.models.AuthzPermissionSetGrants
 import booking.modules.booking.outbound.persistence.models.AuthzPermissions
-import booking.modules.booking.outbound.persistence.models.AuthzRoleGrants
 import booking.modules.booking.outbound.persistence.models.AuthzSeedLedger
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -38,19 +39,19 @@ fun ReadTx.defineOperation(id: String, permissionId: String?, description: Strin
     }
 }
 
-/** Gives every holder of [role] the permission. */
-fun ReadTx.grant(role: String, permissionId: String) {
-    AuthzRoleGrants.insert {
-        it[AuthzRoleGrants.role] = role
-        it[AuthzRoleGrants.permissionId] = permissionId
+/** Gives every holder of [permissionSet] the permission. */
+fun ReadTx.grant(permissionSet: PermissionSet, permissionId: String) {
+    AuthzPermissionSetGrants.insert {
+        it[AuthzPermissionSetGrants.permissionSet] = permissionSet.name
+        it[AuthzPermissionSetGrants.permissionId] = permissionId
     }
 }
 
 /** The ids of every operation that has a catalogue row. */
 fun ReadTx.catalogueOperationIds(): Set<String> = AuthzOperations.selectAll().map { it[AuthzOperations.id] }.toSet()
 
-/** The permission ids held by any of [roles]. */
-fun ReadTx.permissionsOf(roles: List<String>): Set<String> = AuthzRoleGrants.selectAll()
-    .where { AuthzRoleGrants.role inList roles }
-    .map { it[AuthzRoleGrants.permissionId] }
+/** The permission ids held by any of [permissionSets]. */
+fun ReadTx.permissionsOf(permissionSets: List<PermissionSet>): Set<String> = AuthzPermissionSetGrants.selectAll()
+    .where { AuthzPermissionSetGrants.permissionSet inList permissionSets.map { it.name } }
+    .map { it[AuthzPermissionSetGrants.permissionId] }
     .toSet()

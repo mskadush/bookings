@@ -78,7 +78,7 @@ CREATE TABLE staff_assignment (
     branch_id uuid NOT NULL REFERENCES branch,
     valid_from date NOT NULL,
     valid_to date NOT NULL,
-    role text NOT NULL CHECK (role IN ('staff', 'manager')),
+    permission_set text NOT NULL CHECK (permission_set IN ('staff', 'manager')),
     CHECK (valid_to >= valid_from)
 );
 CREATE INDEX staff_assignment_subject ON staff_assignment (staff_subject);
@@ -124,8 +124,8 @@ CREATE TABLE audit (
 );
 CREATE INDEX audit_booking ON audit (booking_id);
 
--- The authorizer catalogue: permissions, the operations that need them, and what each staff role holds.
--- staff_assignment stays the membership source (who holds which role where, and when).
+-- The authorizer catalogue: permissions, the operations that need them, and what each permission set holds.
+-- staff_assignment stays the membership source (who holds which permission set where, and when).
 -- Rows are written by append-only seed blocks recorded in authz_seed_ledger, never by this migration.
 CREATE TABLE authz_permission (
     id text PRIMARY KEY,
@@ -139,10 +139,10 @@ CREATE TABLE authz_operation (
     description text NOT NULL
 );
 
-CREATE TABLE authz_role_grant (
-    role text NOT NULL CHECK (role IN ('staff', 'manager')),
+CREATE TABLE authz_permission_set_grant (
+    permission_set text NOT NULL CHECK (permission_set IN ('staff', 'manager')),
     permission_id text NOT NULL REFERENCES authz_permission,
-    PRIMARY KEY (role, permission_id)
+    PRIMARY KEY (permission_set, permission_id)
 );
 
 CREATE TABLE authz_seed_ledger (

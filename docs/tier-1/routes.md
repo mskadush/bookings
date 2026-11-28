@@ -18,7 +18,7 @@ a unique `operationId` (a Stove test checks the count).
 | customer | Policy `CustomerSignedIn`: token from the customer issuer. A staff token is 403 `forbidden_customer_only` |
 | staff | Policy `StaffSignedIn`: token from the staff issuer with `roles` containing `staff` or `manager`, else 403 `no_staff_role`. A customer token is 403 |
 | staff, branch | Staff, plus `CanViewBranch` or `CanChangeBooking`: a `staff_assignment` row valid today for the booking's or path's branch, else 403 `forbidden_<permission>` |
-| manager | Staff, plus `CanManageSchedule`: the assignment role is `manager`, else 403 `forbidden_schedule_read` or `forbidden_schedule_write` |
+| manager | Staff, plus `CanManageSchedule`: the assignment permission set is `manager`, else 403 `forbidden_schedule_read` or `forbidden_schedule_write` |
 
 No token, an expired or unverifiable token, a wrong issuer or audience, or a token without `sub` is a bare 401.
 A valid token of the wrong kind is 403 (it was 401 before the policies).
@@ -75,7 +75,7 @@ Booking view: `{id, branchId, advisorId, typeId, start, end, localDate, status, 
 
 | Method | Path | Auth | Request | Response | Errors |
 |---|---|---|---|---|---|
-| GET | `/staff/me` | staff | | 200 page of `{branchId, role}`, assignments valid today in each branch's local date, ordered by branch | 401, 403 `no_staff_role` |
+| GET | `/staff/me` | staff | | 200 page of `{branchId, permissionSet}`, assignments valid today in each branch's local date, ordered by branch | 401, 403 `no_staff_role` |
 | GET | `/staff/branches/{id}/calendar` | staff, branch | query `day` optional (default: today in branch zone) | 200 page of booking view for that local day, all statuses, ordered by start | 409 `branch_not_found`, 403 `forbidden_calendar_read`, 400 |
 | GET | `/staff/branches/{id}/events` | staff, branch | | 200 `text/event-stream`, `Cache-Control: no-cache` | 409 `branch_not_found`, 403 `forbidden_calendar_read`, 401 |
 | POST | `/staff/bookings/{id}/cancel` | staff, branch | `{version}` | 200 booking view `CANCELLED` | 409 `booking_not_found`/`stale_version`/`not_confirmed`, 403 `forbidden_booking_change` |
@@ -91,7 +91,7 @@ NO_SHOW) notify with the status as event. See [flows.md](flows.md).
 ## Manager (schedule writes)
 
 All take the exclusive branch lock, then `reconcile` where noted ([flows.md](flows.md)). Auth: manager for the path
-branch `{id}`. 409 `advisor_not_found` if the advisor is not in the branch; 403 `forbidden_schedule_write` without the manager role.
+branch `{id}`. 409 `advisor_not_found` if the advisor is not in the branch; 403 `forbidden_schedule_write` without the manager permission set.
 
 | Method | Path | Request | Response | Reconcile | Errors |
 |---|---|---|---|---|---|
