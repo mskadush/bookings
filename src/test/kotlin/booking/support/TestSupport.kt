@@ -68,7 +68,7 @@ object TestDb {
         admin(base, "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public", "CREATE SCHEMA $schema")
         Runtime.getRuntime().addShutdownHook(Thread { runCatching { admin(base, "DROP SCHEMA $schema CASCADE") } })
         val sep = if ('?' in base) '&' else '?'
-        val db = connect(DbConfig("$base${sep}currentSchema=$schema,public", "", "", 12))
+        val db = connect(DbConfig("$base${sep}currentSchema=$schema,public", "", "", 12, 3000))
         db.migrate()
         if (track) open.add(db)
         return db

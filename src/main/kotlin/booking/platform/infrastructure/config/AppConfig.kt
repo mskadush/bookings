@@ -5,7 +5,13 @@ import za.skadush.framework.config.ConfigLoader
 
 /** Database settings. The URL may list several hosts. */
 @Serializable
-data class DbConfig(val url: String, val user: String, val password: String, val poolSize: Int)
+data class DbConfig(
+    val url: String,
+    val user: String,
+    val password: String,
+    val poolSize: Int,
+    val connectionTimeoutMs: Long,
+)
 
 /** One token issuer and the URL of its key set. */
 @Serializable

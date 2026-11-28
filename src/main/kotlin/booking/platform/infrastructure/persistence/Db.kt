@@ -8,8 +8,12 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.slf4j.LoggerFactory
 import java.sql.Connection
+import java.sql.SQLException
 import javax.sql.DataSource
+
+private val log = LoggerFactory.getLogger("booking.db")
 
 /**
  * Pooled Postgres access through Exposed. Every transaction borrows a connection and returns it.
@@ -32,8 +36,17 @@ class Db(val ds: DataSource, val cfg: DbConfig) : AutoCloseable {
         (ds as? AutoCloseable)?.close()
     }
 
-    /** Runs [block] in one transaction: commit on return, rollback on any throw. */
-    fun <T> tx(block: JdbcTransaction.() -> T): T = transaction(database, statement = block)
+    /**
+     * Runs [block] in one transaction: commit on return, rollback on any throw. A lost or unobtainable connection
+     * surfaces as 500 `database_unavailable` (see [unavailable]); this is the one place that maps it.
+     */
+    fun <T> tx(block: JdbcTransaction.() -> T): T = try {
+        transaction(database, statement = block)
+    } catch (e: SQLException) {
+        val unreachable = unavailable(e) ?: throw e
+        log.warn("database unavailable: {}", e.toString())
+        throw unreachable
+    }
 }
 
 /** Runs [block] under a savepoint inside the open transaction: a SQL failure undoes only [block]. */
@@ -47,6 +60,7 @@ fun connect(cfg: DbConfig): Db = Db(
             if (cfg.user.isNotBlank()) username = cfg.user
             if (cfg.password.isNotBlank()) password = cfg.password
             maximumPoolSize = cfg.poolSize
+            connectionTimeout = cfg.connectionTimeoutMs
         },
     ),
     cfg,

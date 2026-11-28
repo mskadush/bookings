@@ -11,11 +11,15 @@ import booking.modules.booking.domain.requireBookable
 import booking.platform.infrastructure.config.AppConfig
 import booking.platform.infrastructure.config.DbConfig
 import booking.platform.infrastructure.config.IssuerConfig
+import booking.platform.infrastructure.persistence.unavailable
 import booking.support.*
 import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.aroundEachTest
 import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
+import io.ktor.http.HttpStatusCode
+import java.sql.SQLException
+import java.sql.SQLTransientConnectionException
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -166,7 +170,7 @@ private class ConfigCases {
     fun `the committed file decodes with only the required keys set`() {
         val cfg = AppConfig.load(env)
         assertEquals(8080, cfg.port)
-        assertEquals(DbConfig("jdbc:postgresql://db/booking", "", "", 10), cfg.db)
+        assertEquals(DbConfig("jdbc:postgresql://db/booking", "", "", 10, 3000), cfg.db)
         assertEquals("booking", cfg.token.audience)
         assertEquals(IssuerConfig("https://staff", "https://staff/jwks"), cfg.staff)
         assertEquals("bookings@example.com", cfg.mail.from)
@@ -184,6 +188,25 @@ private class ConfigCases {
         assertEquals(9090, cfg.port)
         assertEquals(3, cfg.db.poolSize)
         assertEquals("bank", cfg.token.audience)
+    }
+}
+
+private class UnavailableCases {
+    fun `a pool timeout or a connection SQLState becomes 500 database_unavailable`() {
+        val timeout = SQLTransientConnectionException("HikariPool-1 - Connection is not available, request timed out")
+        val wrapped = RuntimeException("tx failed", SQLException("could not open", timeout))
+        val reset = SQLException("connection reset", "08006")
+        for (cause in listOf(timeout, wrapped, reset)) {
+            val e = assertNotNull(unavailable(cause), cause.toString())
+            assertEquals(HttpStatusCode.InternalServerError, e.statusCode)
+            assertEquals("database_unavailable", e.errorCode)
+            assertEquals("We couldn't save that just now. Please try again.", e.displayMessage)
+        }
+    }
+
+    fun `other SQL failures are left alone`() {
+        assertNull(unavailable(SQLException("duplicate key", "23505")))
+        assertNull(unavailable(IllegalStateException("no")))
     }
 }
 
@@ -224,6 +247,15 @@ val BookingUnitTest by testSuite("booking unit", testConfig = TestConfig.testSco
         }
         test("nearest returns the closest times in order") {
             FreeTimesCases().`nearest returns the closest times in order`()
+        }
+    }
+
+    testSuite("database unavailable", testConfig = suiteEnd()) {
+        test("a pool timeout or a connection SQLState becomes 500 database_unavailable") {
+            UnavailableCases().`a pool timeout or a connection SQLState becomes 500 database_unavailable`()
+        }
+        test("other SQL failures are left alone") {
+            UnavailableCases().`other SQL failures are left alone`()
         }
     }
 

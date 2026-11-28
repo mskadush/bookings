@@ -129,11 +129,17 @@ sequenceDiagram
 
 ## Postgres failover
 
-- URL `jdbc:postgresql://pg1:5432,pg2:5432/booking?targetServerType=primary` (`.env`): the driver tries both hosts and
-  uses the one that accepts writes. Hikari pool of 10 per process; no proxy.
+- URL `jdbc:postgresql://pg1:5432,pg2:5432/booking?targetServerType=primary&connectTimeout=2&socketTimeout=10&hostRecheckSeconds=2`
+  (`.env`): the driver tries both hosts and uses the one that accepts writes. Hikari pool of 10 per process
+  (`db.connection-timeout-ms` 3000 in `application.conf`); no proxy.
 - Patroni promotes the standby (`synchronous_mode` true, strict false, so the primary keeps writing if the standby dies,
-  and `DatabaseWithoutStandby` fires). In-flight requests fail with 5xx; a client retry of confirm is safe (replay).
-  The SSE and outbox loops reconnect on their own.
-- `scripts/failover.sh` kills `api1`, then the Patroni leader, under ~5 confirms/s, and checks that every 201 seen is in the
-  database and that no error preceded the first kill. `KILL_NODE=pg1|pg2` kills that node instead of the current leader and
-  writes the kill time, the first 201 after it and the Patroni "promoted" lines to the run's work directory.
+  and `DatabaseWithoutStandby` fires). Promotion takes about `ttl` (15 s) plus a loop (5 s) after the leader dies.
+  With no primary, a request waits at most the Hikari connection timeout (3 s) and answers 500 `database_unavailable`
+  ("We couldn't save that just now. Please try again."), mapped once in `Db.tx` (`Unavailable.kt`); never 502/503/504.
+  A statement already running on the dead primary can hold up to `socketTimeout` (10 s). A client retry of confirm is
+  safe (replay). The SSE and outbox loops reconnect on their own.
+- `scripts/failover.sh` kills `api1`, then a Patroni node (`KILL_ROLE=leader|replica`, or `KILL_NODE=pg1|pg2`), under ~5
+  confirms/s with a 10 s client timeout. It reports from end times (seconds from the kill to the first 201 completing
+  after it, the longest request, counts of `database_unavailable` 500s, other 5xx and timeouts) and passes only if no
+  booking is lost, no request times out, and every non-201 is the api1 kill's 502/504, the one in-flight 500 or a
+  `database_unavailable` 500. Kill time and the Patroni "promoted" lines go to the run's work directory.

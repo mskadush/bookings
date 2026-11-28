@@ -54,6 +54,7 @@ from parsing, 401 and 403 from the auth layer. There is no 404 and no 422 anywhe
 | 409 | `stale_version` | `version` in the body is not the booking's current version |
 | 409 | `not_confirmed` | Booking is no longer `CONFIRMED` |
 | 409 | `unknown_type`, `too_soon`, `too_far`, `outside_hours`, `not_on_grid`, `closed`, `not_past`, `bad_status` | The request breaks a booking rule (these were 422, and 400 for `bad_status`) |
+| 500 | `database_unavailable` | No connection to a primary within 3 s (a failover): "We couldn't save that just now. Please try again." |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
 Check order for staff booking routes: booking lookup (409 `booking_not_found`), assignment (403 `forbidden_<permission>`), then the change. A staff caller learns which bookings exist on any branch; that is intended.
