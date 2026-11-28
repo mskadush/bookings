@@ -11,7 +11,15 @@ import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
 import org.jetbrains.exposed.v1.jdbc.select
 import za.skadush.framework.models.ModulithException
 
-/** How a transaction holds the branch row. */
+/**
+ * How a transaction holds the branch row.
+ *
+ * Lock order, the same on every path so no cycle exists: the branch row first (this mode), then the customer row
+ * ([lockCustomer], confirm only), then booking rows (`LOCK_BOOKING`, one row each, `ORDER BY id` in a batch). Writes
+ * that only insert (booking, outbox, audit) take no further lock. Reads, such as free times, take none: they show a
+ * snapshot and the confirm re-checks the slot under the lock. The outbox claim uses SKIP LOCKED and never waits.
+ * Only persistence code locks rows (a Konsist rule checks it).
+ */
 enum class LockMode(val option: ForUpdateOption) {
     /** Schedule writes: waits for every confirm in flight. */
     EXCLUSIVE(ForUpdateOption.ForUpdate),

@@ -26,6 +26,7 @@ private val SCHEDULE_WRITE = Regex(
 private val SCHEDULE_REPOSITORIES = setOf("ScheduleRepository", "AdvisorRepository")
 private val BUILDS_BRANCH_TX = Regex("(?<![A-Za-z])(BranchTx|ReadTx)\\(")
 private val LOCKS_BRANCH = Regex("Branches\\b[^\\n]*\\n?[^\\n]*\\.for(Update|Share)")
+private val ROW_LOCK = Regex("\\.forUpdate\\(|ForShare")
 private val OUTBOX_WRITE = Regex("\\b(Outbox|Audit)\\.insert\\b")
 private val CONSTRUCTOR_NAMES =
     "BranchLock|BranchNotificationSource|[A-Z]\\w*(Service|Repository|Client|Publisher|Boot|Listener|Policies)"
@@ -43,7 +44,8 @@ private val EXCEPTION_STATUS = Regex("statusCode\\s*=\\s*HttpStatusCode\\.(\\w+)
 private val STDLIB_ERRORS = Regex("(?<![.\\w])error\\(|throw\\s+(IllegalStateException|IllegalArgumentException)")
 private val LOG_NOISE = Regex("\\blog\\.(info|debug)\\b")
 private val VERB = Regex("^\\s*(rest|restBody|stream)(<\\w+>)?\\(")
-private val VERB_WITH_ACCESS = Regex("^\\s*(rest|restBody|stream)(<\\w+>)?\\(.*\\b(customers|staffOnly)\\b")
+private val VERB_WITH_ACCESS =
+    Regex("^\\s*(rest|restBody|stream)(<\\w+>)?\\(.*\\b(customers|staffOnly|serviceChecks)\\b")
 private val ROUTING_BUILDERS =
     Regex("^(io\\.ktor\\.server\\.routing|za\\.skadush\\.framework\\.http)\\.(get|post|put|delete|sse)$")
 private val CTX_FIRST = Regex("suspend fun (\\w+)\\((?!\\s*ctx: RequestContext)")
@@ -90,6 +92,10 @@ private fun driverImports(files: List<KoFileDeclaration>, extra: List<String> = 
 
 private fun branchLocking() = main.filter { it.name != "BranchLock" }
     .filter { BUILDS_BRANCH_TX.containsMatchIn(it.text) || LOCKS_BRANCH.containsMatchIn(it.text) }.map { it.name }
+
+private fun rowLocks() = main.filter { ROW_LOCK.containsMatchIn(it.text) }
+    .filter { !it.inLayer("outbound/persistence") || (it.name != "BranchLock" && "ForShare" in it.text) }
+    .map { it.name }
 
 private fun scheduleWrites(): List<String> {
     val writers = main.flatMap { it.functions() }.filter { SCHEDULE_WRITE.containsMatchIn(it.text) }
@@ -201,6 +207,7 @@ val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
     "layout:domain-no-driver" to { driverImports(main.filter { it.inLayer("domain") }) },
     "layout:no-driver-in-models" to { driverImports(models, listOf("io.ktor")) },
     "invariant-1:only-BranchLock-builds-BranchTx-and-ReadTx-and-locks-branches" to ::branchLocking,
+    "invariant-4:row-locks-only-in-persistence-and-FOR-SHARE-only-in-BranchLock" to ::rowLocks,
     "invariant-2:schedule-writes-only-in-BranchTx-functions-of-the-schedule-repositories" to ::scheduleWrites,
     "invariant-3:outbox-and-audit-written-only-by-their-repositories" to ::outboxWrites,
     "wiring:collaborators-built-only-in-wiring-files" to ::constructedOutsideWiring,

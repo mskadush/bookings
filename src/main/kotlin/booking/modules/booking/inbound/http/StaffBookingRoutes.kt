@@ -34,7 +34,8 @@ import za.skadush.framework.models.PageResponse
  * - `POST` cancel and status: load the booking, take its shared branch lock, check the version, write the change and
  *   its outbox row in one transaction.
  * - `GET` calendar: one page of the branch's bookings for a day, read without a lock.
- * - `GET` events: the branch's change stream, fed by the listener of the outbox notifications.
+ * - `GET` events: the branch's change stream, fed by the branch NOTIFY that `pgListen` delivers, with a RESYNC
+ *   frame on every (re)connect.
  */
 fun Route.staffBookingRoutes(
     calendar: CalendarService,

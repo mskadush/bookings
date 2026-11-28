@@ -38,6 +38,9 @@ class ReassignService(private val clock: Clock, private val events: BookingEvent
      * (ADVISOR_CHANGED). If the branch is closed then, it moves to the nearest free time that day (RESCHEDULED).
      * Otherwise it is cancelled. Bookings still valid are skipped, so a rerun changes nothing and writes no rows.
      * Narrow it with [advisorId] (null is every advisor) and [within]. Returns how many bookings changed.
+     * The writes happen in [displace], one booking at a time, inside [tx]: `moveTo` and `moveToNearest` update the
+     * row through `moveBooking`, a cancel goes through `setStatus`, and each change adds its audit and outbox rows
+     * through [events]. This function itself only reads, so a rerun that finds nothing to do writes nothing.
      * The audit label stays "system" whoever asked, so [ctx] is not read yet.
      */
     @Suppress("UnusedParameter")
@@ -47,7 +50,6 @@ class ReassignService(private val clock: Clock, private val events: BookingEvent
         advisorId: AdvisorId? = null,
         within: Span? = null,
     ): Int = with(tx) {
-        // TODO: MS - In this function, where does any db write happen?
         val now = clock.instant()
         val branch = branchInfo(branchId)
         val days = HashMap<Pair<UUID, String>, DayData>()

@@ -42,8 +42,11 @@ class AvailabilityService(private val db: Db, private val clock: Clock, private 
         )
     }
 
-    /** The free start times of [typeId] at [branchId] on [day], in the branch's zone. */
-    // TODO: MS - We need to discuss where it's required to lock at a whole function level vs minimal locking. when we do this, it should be done after a survey of all locking patterns
+    /**
+     * The free start times of [typeId] at [branchId] on [day], in the branch's zone.
+     *
+     * Takes no lock: a read shows a snapshot, and the confirm re-checks the slot under the branch lock.
+     */
     suspend fun freeTimes(ctx: RequestContext, branchId: BranchId, typeId: AppointmentTypeId, day: LocalDate): FreeDay {
         access.ensure(ctx, Operations.BranchFree, branchId)
 
