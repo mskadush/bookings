@@ -25,14 +25,14 @@ enum class LockMode(val option: ForUpdateOption) {
  *
  * Only [reading] and [inBranchTx] build one.
  */
-open class ReadTx constructor()
+open class ReadTx
 
 /**
  * A transaction that already holds its branch lock.
  *
  * Only [inBranchTx] builds one, so no write path can skip the lock.
  */
-class BranchTx constructor(val branchId: BranchId, private val mode: LockMode) : ReadTx() {
+class BranchTx(val branchId: BranchId, private val mode: LockMode) : ReadTx() {
     /** Refuses a schedule write under a shared lock. */
     fun requireExclusive() = check(mode == LockMode.EXCLUSIVE) {
         "schedule writes need the exclusive branch lock"

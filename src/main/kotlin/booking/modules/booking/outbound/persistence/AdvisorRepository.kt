@@ -63,7 +63,6 @@ fun ReadTx.advisorsOf(branchId: BranchId): List<Advisor> {
     val skills = AdvisorSkills.selectAll()
         .where { AdvisorSkills.advisorId inList advisors.map { it[Advisors.id] } }
         .orderBy(AdvisorSkills.skillId)
-        // TODO: MS - What does groupBy do?
         .groupBy({ it[AdvisorSkills.advisorId] }, { SkillId(it[AdvisorSkills.skillId]) })
     return advisors.map {
         Advisor(

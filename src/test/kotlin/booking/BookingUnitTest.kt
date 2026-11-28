@@ -9,7 +9,7 @@ import booking.modules.booking.domain.models.Rules
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.nearest
 import booking.modules.booking.domain.openSpan
-import booking.modules.booking.domain.rejection
+import booking.modules.booking.domain.requireBookable
 import booking.platform.infrastructure.config.AppConfig
 import booking.platform.infrastructure.config.DbConfig
 import booking.platform.infrastructure.config.IssuerConfig
@@ -25,6 +25,15 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 import za.skadush.framework.models.ModulithException
+
+// The error code of the first rule the slot breaks, or null when it is bookable.
+private fun DayData.rejection(slot: Span, now: Instant): String? =
+    try {
+        requireBookable(slot, now)
+        null
+    } catch (e: ModulithException) {
+        e.errorCode
+    }
 
 private val LONDON = ZoneId.of("Europe/London")
 private val ONE = AdvisorId(UUID.randomUUID())
