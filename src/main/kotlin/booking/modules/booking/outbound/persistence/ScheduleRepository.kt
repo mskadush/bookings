@@ -133,4 +133,3 @@ fun ReadTx.shiftsOf(branchId: BranchId, advisorId: AdvisorId, span: Span, window
             val period = it[AdvisorShifts.period]
             Shift(ShiftId(it[AdvisorShifts.id]), it[AdvisorShifts.kind], "${period.start}", "${period.end}")
         }
-}

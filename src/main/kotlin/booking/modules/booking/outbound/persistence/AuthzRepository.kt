@@ -51,7 +51,7 @@ fun ReadTx.grant(permissionSet: PermissionSet, permissionId: String) {
 fun ReadTx.catalogueOperationIds(): Set<String> = AuthzOperations.selectAll().map { it[AuthzOperations.id] }.toSet()
 
 /** The permission ids held by any of [permissionSets]. */
-fun ReadTx.permissionsOf(permissionSets: List<PermissionSet>): Set<String> = AuthzPermissionSetGrants.selectAll()
+fun ReadTx.permissionsOf(permissionSets: Collection<PermissionSet>): Set<String> = AuthzPermissionSetGrants.selectAll()
     .where { AuthzPermissionSetGrants.permissionSet inList permissionSets.map { it.name } }
     .map { it[AuthzPermissionSetGrants.permissionId] }
     .toSet()
