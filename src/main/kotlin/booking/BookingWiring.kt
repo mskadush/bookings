@@ -15,8 +15,10 @@ import booking.modules.booking.domain.models.SeedFile
 import booking.modules.booking.inbound.events.BookingListener
 import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.events.BranchNotificationSource
+import booking.modules.booking.outbound.events.OUTBOX_CHANNEL
 import booking.modules.booking.outbound.mail.SendGridClient
 import booking.modules.booking.outbound.persistence.BranchLock
+import booking.platform.infrastructure.persistence.pgListen
 import za.skadush.framework.config.ConfigLoader
 
 /** Builds the booking module over the platform; every member is built on first read. */
@@ -75,5 +77,5 @@ class BookingWiring(private val platform: PlatformWiring) {
     val mailDelivery by lazy { MailDeliveryService(db, sendGrid) }
 
     /** The outbox worker loop. */
-    val listener by lazy { BookingListener(mailDelivery) }
+    val listener by lazy { BookingListener(mailDelivery, pgListen(db.cfg) { listOf(OUTBOX_CHANNEL) }) }
 }
