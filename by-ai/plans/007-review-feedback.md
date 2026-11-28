@@ -27,7 +27,7 @@ Wire codes, statuses and paths do not change. Each theme is one commit; each bat
 - [x] T7 `Endpoint<In, Out>` per operation and a generic `RestMount` adapter; paths, statuses and OpenAPI paths unchanged; blank lines between logical steps
 
 ### Batch C
-- [ ] T9 seed moves to `authz-seed.conf` (HOCON) read through `ConfigLoader`
+- [x] T9 seed moves to `authz-seed.conf` (HOCON) read through `ConfigLoader`
 - [ ] T6 `pgListen` flow with reconnect, outbox `NOTIFY`, listener as `merge(...).conflate().collect`, `BranchNotificationSource` on `pgListen`
 - [ ] T11 locking rule and lock order in `architecture.md` and the `BranchLock` KDoc; Konsist on `forUpdate`/`FOR SHARE`
 - [ ] T8 flow line in each endpoint KDoc; Mermaid sequences in `flows.md`

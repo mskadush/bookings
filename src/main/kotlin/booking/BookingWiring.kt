@@ -11,19 +11,24 @@ import booking.modules.booking.domain.MailDeliveryService
 import booking.modules.booking.domain.ReassignService
 import booking.modules.booking.domain.ScheduleService
 import booking.modules.booking.domain.StaffAccessService
+import booking.modules.booking.domain.models.SeedFile
 import booking.modules.booking.inbound.events.BookingListener
 import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.events.BranchNotificationSource
 import booking.modules.booking.outbound.mail.SendGridClient
 import booking.modules.booking.outbound.persistence.BranchLock
+import za.skadush.framework.config.ConfigLoader
 
 /** Builds the booking module over the platform; every member is built on first read. */
 class BookingWiring(private val platform: PlatformWiring) {
     private val db get() = platform.db
     private val clock get() = platform.clock
 
+    /** The authorizer seed blocks, read from `authz-seed.conf`. */
+    private val seeds by lazy { ConfigLoader(SeedFile.serializer(), "authz-seed").load(overlay = null).value }
+
     /** Seeds the authorizer catalogue and checks every operation has a row. */
-    val authorizerBoot by lazy { AuthorizerBoot(db) }
+    val authorizerBoot by lazy { AuthorizerBoot(db, seeds) }
 
     /** The LISTEN connection that turns branch notifications into events. */
     val branchNotifications by lazy { BranchNotificationSource(db.cfg) }

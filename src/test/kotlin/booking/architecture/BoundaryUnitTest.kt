@@ -36,7 +36,7 @@ private val PLACED = Regex(
         "inbound/http/resources|inbound/events|outbound/persistence|outbound/persistence/models|" +
         "outbound/events|outbound/mail)/[A-Za-z]+|platform/infrastructure/[a-z]+(/[a-z]+)?/[A-Za-z]+)\\.kt$",
 )
-private val DOMAIN_CLASSES = Regex("(.*Service|AuthorizerBoot|SeedBlock|Held)")
+private val DOMAIN_CLASSES = Regex("(.*Service|AuthorizerBoot|Held)")
 private val HANDLER_STATUSES =
     Regex("HttpStatusCode\\.(NotFound|BadRequest|UnprocessableEntity|Forbidden|Unauthorized)")
 private val EXCEPTION_STATUS = Regex("statusCode\\s*=\\s*HttpStatusCode\\.(\\w+)")
