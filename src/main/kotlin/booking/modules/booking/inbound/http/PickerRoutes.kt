@@ -4,6 +4,7 @@ import booking.models.AppointmentTypeId
 import booking.models.BranchId
 import booking.models.SkillId
 import booking.modules.booking.domain.AvailabilityService
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.inbound.http.models.AppointmentTypeResponse
 import booking.modules.booking.inbound.http.models.BranchSummaryResponse
 import booking.modules.booking.inbound.http.models.FreeTimesResponse
@@ -22,14 +23,16 @@ import za.skadush.framework.models.PageResponse
  * slots of the day and takes no lock, so a slot shown free can still be taken before the confirm.
  */
 fun Route.pickerRoutes(availability: AvailabilityService, define: EndpointDefiner) {
-    val types = define.customer<TypesResource, PageResponse<AppointmentTypeResponse>>("type:list") { _, r ->
-        availability.types(r.page, r.size).map { it.toResponse() }
+    val types = define.customer<TypesResource, PageResponse<AppointmentTypeResponse>>(Operations.TypesList) { ctx, r ->
+        availability.types(ctx, r.page, r.size).map { it.toResponse() }
     }
-    val branches = define.customer<BranchesResource, PageResponse<BranchSummaryResponse>>("branch:list") { _, r ->
-        availability.branches(SkillId(r.skill), r.page, r.size).map { it.toResponse() }
+    val branches = define.customer<BranchesResource, PageResponse<BranchSummaryResponse>>(
+        Operations.BranchesList,
+    ) { ctx, r ->
+        availability.branches(ctx, SkillId(r.skill), r.page, r.size).map { it.toResponse() }
     }
-    val freeTimes = define.customer<FreeTimesResource, FreeTimesResponse>("branch:free") { _, r ->
-        val free = availability.freeTimes(BranchId(r.branch), AppointmentTypeId(r.type), r.day)
+    val freeTimes = define.customer<FreeTimesResource, FreeTimesResponse>(Operations.BranchFree) { ctx, r ->
+        val free = availability.freeTimes(ctx, BranchId(r.branch), AppointmentTypeId(r.type), r.day)
 
         FreeTimesResponse(free.zone.id, free.starts.map { it.toString() })
     }

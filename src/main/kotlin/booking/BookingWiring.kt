@@ -38,7 +38,7 @@ class BookingWiring(private val platform: PlatformWiring) {
     val reassign by lazy { ReassignService(clock, publisher) }
 
     /** Confirms bookings. */
-    val confirm by lazy { BookingConfirmService(lock, clock, publisher) }
+    val confirm by lazy { BookingConfirmService(lock, clock, publisher, access) }
 
     /** Cancels, finishes and reschedules bookings. */
     val changes by lazy { BookingChangeService(db, lock, clock, publisher, access) }
@@ -50,7 +50,7 @@ class BookingWiring(private val platform: PlatformWiring) {
     val advisors by lazy { AdvisorService(db, lock, reassign, access) }
 
     /** Branches and free times for the picker. */
-    val availability by lazy { AvailabilityService(db, clock) }
+    val availability by lazy { AvailabilityService(db, clock, access) }
 
     /** The staff assignment checks. */
     val access by lazy { StaffAccessService(db, clock) }

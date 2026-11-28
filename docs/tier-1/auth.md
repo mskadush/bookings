@@ -3,7 +3,7 @@
 Two JWT providers are installed in `Jwt.kt` (`installAuth`): `customer` and `staff`. Routes sit in `signedIn { }`, an
 `authenticate("customer", "staff", strategy = Optional)` block with a route plugin that turns the verified principal into
 the library's `Caller` (subject, roles, kind). A missing or invalid token passes through as no caller and the edge
-answers a bare 401. The decision after that is the policy of each route, never the provider.
+answers a bare 401. The decision after that is the policy of each route, never the provider: customer routes keep `CustomerSignedIn`, staff routes use `ServiceAuthorizes` and the service decides, once.
 
 | Policy | Passes when | Denial |
 |---|---|---|
@@ -11,8 +11,8 @@ answers a bare 401. The decision after that is the policy of each route, never t
 | `StaffSignedIn` | kind staff and `roles` has `staff` or `manager` | 403 `no_staff_role` |
 
 A customer token on a staff route, or a staff token on a customer route, is 403 (a token of the wrong kind verifies, so
-it is refused by the policy). The branch check is not a route policy: every staff-facing service function opens with
-`access.ensure(ctx, Operations.X, branchId)` (`StaffAccessService.ensure`), which reads the caller's assignments valid
+it is refused by the policy). The branch check is not a route policy: every public service function opens with
+`access.ensure(ctx, Operations.X, branchId)` (`StaffAccessService.ensure`; an operation with no permission passes), which reads the caller's assignments valid
 today on that branch and asks the authorizer for the operation's permission, else 403 `forbidden_<permission>`.
 
 | | Customer | Staff |

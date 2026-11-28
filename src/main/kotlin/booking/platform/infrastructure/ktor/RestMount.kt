@@ -33,9 +33,9 @@ const val EVENT_STREAM = "text/event-stream"
  */
 class Request<R : Any, B : Any>(val resource: R, val body: B, val email: () -> String)
 
-/** The operation id of an [action]: `schedule-shift:create` becomes `scheduleShiftCreate`. */
+/** The operation id of an [action]: `schedule.shifts.create` becomes `scheduleShiftsCreate`. */
 fun operationId(action: String): String =
-    action.split(':', '-', '_').mapIndexed { i, word -> if (i == 0) word else word.replaceFirstChar(Char::uppercase) }
+    action.split('.', ':', '-', '_').mapIndexed { i, word -> if (i == 0) word else word.replaceFirstChar(Char::uppercase) }
         .joinToString("")
 
 /**

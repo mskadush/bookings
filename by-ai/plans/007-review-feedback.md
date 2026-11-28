@@ -33,3 +33,17 @@ Wire codes, statuses and paths do not change. Each theme is one commit; each bat
 - [ ] T8 flow line in each endpoint KDoc; Mermaid sequences in `flows.md`
 - [ ] KDoc-only: `isSystemCaller`, `lockCustomer`/`insertIgnore`, `ReassignService` writes, `AdvisorService.change` helper, `AdvisorRepository` groupBy comment removed
 - [ ] Docs: `docs/tier-1` (routes, auth, architecture, observability) and plan 004 Outcome
+
+## Outcome
+
+### Batch B
+- One name per operation: the endpoint id is the `Operations` id (`schedule.shifts.create`); the OpenAPI operationId is
+  that id in camel case (`scheduleShiftsCreate`). The separate action strings are gone.
+- Authorization is one check, in the service, for every public service function (customer ones too). Staff endpoints use
+  `ServiceAuthorizes`; customer endpoints keep `CustomerSignedIn` as authentication; `GET /staff/me` keeps `StaffSignedIn`.
+- 400 before 403, because the service now decides after the body is read. Affected routes: `PUT` hours, `POST` closures,
+  `POST` shifts, `PUT` active, `POST` staff cancel, `POST` staff status.
+- A customer token on a staff route is now 403 `forbidden_<permission>` from the service, not `no_staff_role`.
+- Each action is registered once: the edge verb registers it in the routing tree, and the endpoints use a registry no
+  boot scan reads.
+

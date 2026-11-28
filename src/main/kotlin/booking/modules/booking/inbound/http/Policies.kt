@@ -1,11 +1,14 @@
 package booking.modules.booking.inbound.http
 
 import booking.models.PermissionSet
+import booking.modules.booking.domain.models.BookingOperation
 import booking.platform.infrastructure.auth.CUSTOMER
 import booking.platform.infrastructure.auth.STAFF
 import booking.platform.infrastructure.auth.permissionSets
 import za.skadush.framework.authz.Denial
 import za.skadush.framework.authz.GatePolicy
+import za.skadush.framework.authz.SERVICE_AUTHORIZES
+import za.skadush.framework.authz.ServiceAuthorizes
 import za.skadush.framework.context.RequestContext
 import za.skadush.framework.http.Access
 import za.skadush.framework.http.Endpoint
@@ -30,13 +33,18 @@ data object StaffSignedIn : GatePolicy {
 val customers = Access.Policy(CustomerSignedIn)
 val staffOnly = Access.Policy(StaffSignedIn)
 
-private const val STAFF_REASON = "the service asks the authorizer for the permission, with the branch it loads"
 private const val CUSTOMER_REASON = "a customer has no permissions; the service acts on the caller's own data"
 
-/** Defines an endpoint for the staff routes: it needs a staff sign-in, and the service asks the authorizer. */
-fun <I, O> EndpointDefiner.staff(action: String, body: suspend (RequestContext, I) -> O): Endpoint<I, O> =
-    this(action, StaffSignedIn, STAFF_REASON, body)
+/** The access of the routes whose service asks the authorizer: the edge only needs a caller, the service decides. */
+val serviceChecks = Access.Policy(ServiceAuthorizes, because = SERVICE_AUTHORIZES)
 
-/** Defines an endpoint for the customer routes: it needs a customer sign-in, and the service acts on their data. */
-fun <I, O> EndpointDefiner.customer(action: String, body: suspend (RequestContext, I) -> O): Endpoint<I, O> =
-    this(action, CustomerSignedIn, CUSTOMER_REASON, body)
+/**
+ * Defines the endpoint of [op] for the staff routes. The service asks the authorizer, once, so the gate does not
+ * check the same thing again.
+ */
+fun <I, O> EndpointDefiner.staff(op: BookingOperation, body: suspend (RequestContext, I) -> O): Endpoint<I, O> =
+    this(op.id, ServiceAuthorizes, SERVICE_AUTHORIZES, body)
+
+/** Defines the endpoint of [op] for the customer routes: a customer sign-in; the service acts on their data. */
+fun <I, O> EndpointDefiner.customer(op: BookingOperation, body: suspend (RequestContext, I) -> O): Endpoint<I, O> =
+    this(op.id, CustomerSignedIn, CUSTOMER_REASON, body)

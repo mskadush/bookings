@@ -5,6 +5,7 @@ import booking.models.BranchId
 import booking.modules.booking.domain.BookingChangeService
 import booking.modules.booking.domain.BranchEventsService
 import booking.modules.booking.domain.CalendarService
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.inbound.http.models.BookingResponse
 import booking.modules.booking.inbound.http.models.StatusBody
 import booking.modules.booking.inbound.http.models.VersionBody
@@ -42,19 +43,19 @@ fun Route.staffBookingRoutes(
     define: EndpointDefiner,
 ) {
     val cancel = define.staff<Request<StaffCancelResource, VersionBody>, BookingResponse>(
-        "staff-booking:cancel",
+        Operations.StaffBookingCancel,
     ) { ctx, r ->
         changes.cancel(ctx, BookingId(r.resource.booking), r.body.version).toResponse()
     }
     val status = define.staff<Request<StaffStatusResource, StatusBody>, BookingResponse>(
-        "staff-booking:status",
+        Operations.StaffBookingStatus,
     ) { ctx, r ->
         changes.finish(ctx, BookingId(r.resource.booking), r.body.version, r.body.status).toResponse()
     }
-    val day = define.staff<CalendarResource, PageResponse<BookingResponse>>("staff-calendar:read") { ctx, r ->
+    val day = define.staff<CalendarResource, PageResponse<BookingResponse>>(Operations.StaffCalendarRead) { ctx, r ->
         calendar.day(ctx, BranchId(r.branch), r.day, r.page, r.size).map { it.toResponse() }
     }
-    val branchStream = define.staff<EventsResource, Flow<SseEvent>>("staff-events:stream") { ctx, r ->
+    val branchStream = define.staff<EventsResource, Flow<SseEvent>>(Operations.StaffEventsStream) { ctx, r ->
         val changesOfBranch = events.events(ctx, BranchId(r.branch))
 
         // the stream opens with a named event so the response headers go out before the first change
@@ -64,8 +65,8 @@ fun Route.staffBookingRoutes(
         }
     }
 
-    restBody(HttpMethod.Post, staffOnly, cancel)
-    restBody(HttpMethod.Post, staffOnly, status)
-    rest(HttpMethod.Get, staffOnly, day)
-    stream(staffOnly, branchStream)
+    restBody(HttpMethod.Post, serviceChecks, cancel)
+    restBody(HttpMethod.Post, serviceChecks, status)
+    rest(HttpMethod.Get, serviceChecks, day)
+    stream(serviceChecks, branchStream)
 }

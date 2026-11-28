@@ -50,7 +50,10 @@ private val CTX_FIRST = Regex("suspend fun (\\w+)\\((?!\\s*ctx: RequestContext)"
 private val MUTATING_SERVICES =
     setOf("AdvisorService", "ScheduleService", "BookingChangeService", "BookingConfirmService")
 private val AUTHORIZED_SERVICES =
-    setOf("ScheduleService", "AdvisorService", "CalendarService", "BranchEventsService", "BookingChangeService")
+    setOf(
+        "ScheduleService", "AdvisorService", "CalendarService", "BranchEventsService", "BookingChangeService",
+        "AvailabilityService", "BookingConfirmService",
+    )
 private val ASKS_AUTHORIZER = listOf("access.ensure(", "inBranchOf(", "change(ctx")
 private val STRING_LITERAL = Regex("\"(\\\\.|[^\"\\\\])*\"")
 private val ROLE_WORD = Regex("(?i)role")
@@ -167,7 +170,7 @@ private fun unboundedLists() = main.filter { it.inLayer("outbound/persistence") 
         .map { "${f.name}: ${it.name}" }
 }
 
-// The authorizer is asked at the entry of every staff-facing service function, or of the helper that wraps it.
+// The authorizer is asked at the entry of every public service function, or of the helper that wraps it.
 private fun functionsWithoutAuthorizer() = main.filter { it.inLayer("domain") && it.name in AUTHORIZED_SERVICES }
     .flatMap { f ->
         f.functions().filter { it.isPublicOrDefault }
@@ -213,7 +216,7 @@ val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
     "naming:role-only-in-Jwt" to ::roleVocabulary,
     "errors:exception-message-is-a-unique-literal" to ::exceptionMessages,
     "models:every-domain-model-validates-itself-in-init" to ::uncheckedDomainModels,
-    "services:staff-facing-functions-ask-the-authorizer-first" to ::functionsWithoutAuthorizer,
+    "services:functions-ask-the-authorizer-first" to ::functionsWithoutAuthorizer,
     "persistence:list-functions-take-a-window-or-limit" to ::unboundedLists,
     "events:one-event-class-per-file-ending-Event" to ::eventFiles,
 )

@@ -6,6 +6,7 @@ import booking.modules.booking.domain.models.BookingConfirmedEvent
 import booking.modules.booking.domain.models.BranchInfo
 import booking.modules.booking.domain.models.ConfirmRequest
 import booking.modules.booking.domain.models.DayData
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.persistence.BranchLock
@@ -31,14 +32,18 @@ class BookingConfirmService(
     private val lock: BranchLock,
     private val clock: Clock,
     private val events: BookingEventPublisher,
+    private val access: StaffAccessService,
 ) {
     /**
      * The confirm transaction, in the spec's order.
      *
      * Branch FOR SHARE, customer FOR UPDATE, checks, insert, outbox and audit, then NOTIFY on commit.
      */
-    suspend fun confirm(ctx: RequestContext, email: String, req: ConfirmRequest): Booking =
-        lock.run(req.branchId, LockMode.SHARED) { place(ctx, email, req) }
+    suspend fun confirm(ctx: RequestContext, email: String, req: ConfirmRequest): Booking {
+        access.ensure(ctx, Operations.BookingConfirm, req.branchId)
+
+        return lock.run(req.branchId, LockMode.SHARED) { place(ctx, email, req) }
+    }
 
     private fun BranchTx.place(ctx: RequestContext, email: String, req: ConfirmRequest): Booking {
         val start = req.start

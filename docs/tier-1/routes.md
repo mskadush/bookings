@@ -3,12 +3,12 @@
 Source: `inbound/http/*Routes.kt`, `Policies.kt`, `resources/`, `models/`. All through Traefik at
 `http://api.localhost:8000`. JSON bodies unless noted.
 
-Every route is an `Endpoint<In, Out>` defined once with `EndpointDefiner` (action id `resource:verb`, a gate policy and
+Every route is an `Endpoint<In, Out>` defined once with `EndpointDefiner` (the id is the `Operations` id, e.g. `schedule.shifts.create`; a gate policy and
 the service call) and mounted by the generic adapter in `platform/infrastructure/ktor/RestMount.kt`:
 `rest` (no body), `restBody` (the input is `Request<Resource, Body>`) and `stream` (`Out` is a `Flow<SseEvent>`). The
 adapter picks the library verb for the HTTP method and takes the `Access` (`customers` or `staffOnly`), the response
 type and the OpenAPI `describe` block from the endpoint, so a route names none of them twice. The `operationId` is the
-action id in camel case (`schedule-shift:create` is `scheduleShiftCreate`). A bad path or query value (UUID, number,
+operation id in camel case (`schedule.shifts.create` is `scheduleShiftsCreate`). A bad path or query value (UUID, number,
 date, instant, `dow` outside 1..7) is 400 `invalid_request` before any service runs. Bodies are `@Serializable` DTOs
 whose `init { require }` refuses a bad value (400 `invalid_request`). `GET /openapi.json` serves the contract built from
 those `describe` blocks; every operation has a unique `operationId` (a Stove test checks the count).
@@ -19,7 +19,7 @@ those `describe` blocks; every operation has a unique `operationId` (a Stove tes
 |---|---|
 | none | `Access.Public`, no token |
 | customer | Policy `CustomerSignedIn`: token from the customer issuer. A staff token is 403 `forbidden_customer_only` |
-| staff | Policy `StaffSignedIn`: token from the staff issuer with `roles` containing `staff` or `manager`, else 403 `no_staff_role`. A customer token is 403 |
+| staff | Policy `ServiceAuthorizes`: the edge only needs a caller; the service asks the authorizer, so a token with no assignment on the branch is 403 `forbidden_<permission>`. `GET /staff/me` has no permission and keeps `StaffSignedIn` (`roles` has `staff` or `manager`, else 403 `no_staff_role`) |
 | staff, branch | Staff at the edge; the service then asks the authorizer for the operation's permission on the booking's or path's branch (a `staff_assignment` row valid today), else 403 `forbidden_<permission>` |
 | manager | The schedule operations need `schedule.read` or `schedule.write`, which the `manager` permission set holds: 403 `forbidden_schedule_read` or `forbidden_schedule_write` otherwise |
 
@@ -55,8 +55,8 @@ from parsing, 401 and 403 from the auth layer. There is no 404 and no 422 anywhe
 | 409 | `unknown_type`, `too_soon`, `too_far`, `outside_hours`, `not_on_grid`, `closed`, `not_past`, `bad_status` | The request breaks a booking rule (these were 422, and 400 for `bad_status`) |
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
-Check order for staff booking routes: role claim (403 `no_staff_role`), booking lookup (409 `booking_not_found`), assignment (403 `forbidden_<permission>`), then the change. A staff caller learns which bookings exist on any branch; that is intended.
-For branch routes the branch is read before the assignment check, so an unknown branch is 409 `branch_not_found` before 403. The request body is read before the service runs, so a malformed body is 400 before 403.
+Check order for staff booking routes: booking lookup (409 `booking_not_found`), assignment (403 `forbidden_<permission>`), then the change. A staff caller learns which bookings exist on any branch; that is intended.
+For branch routes the branch is read before the assignment check, so an unknown branch is 409 `branch_not_found` before 403. The request body is read before the service runs, so a malformed body is 400 before 403 on the staff body routes (hours, closure create, shift create, active, booking cancel and status).
 Times are UTC instants in ISO-8601 (`2026-12-01T10:00:00Z`); `day` is a branch-local `YYYY-MM-DD`.
 
 ## Public and customer

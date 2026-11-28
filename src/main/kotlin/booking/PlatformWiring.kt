@@ -46,7 +46,10 @@ class PlatformWiring(val config: AppConfig, private val overrides: WiringOverrid
     /** The authorization engine the gate runs. */
     val engine by lazy { AuthzEngine() }
 
-    /** Defines the endpoints; each one registers its action in the in-process registry. */
+    /**
+     * Defines the endpoints. The registry is the one the REST adapter owns and no boot scan reads: the edge verb
+     * registers each action once, in the routing tree, so the action is never registered twice.
+     */
     val endpoints by lazy { EndpointDefiner(ContextGate(engine), InProcessRegistry()) }
 
     /** The edge the route verbs run on, with one rate-limit bucket per key. */

@@ -6,6 +6,7 @@ import booking.models.ShiftId
 import booking.models.SkillId
 import booking.modules.booking.domain.AdvisorService
 import booking.modules.booking.domain.ScheduleService
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.inbound.http.models.ActiveBody
 import booking.modules.booking.inbound.http.models.IdBody
@@ -32,28 +33,28 @@ import za.skadush.framework.http.EndpointDefiner
  * - `PUT active`: the lock, the switch is flipped, then the reconcile moves or cancels what the advisor can't keep.
  */
 fun Route.advisorRoutes(schedule: ScheduleService, advisors: AdvisorService, define: EndpointDefiner) {
-    val createShift = define.staff<Request<ShiftCreateResource, ShiftBody>, IdBody>("schedule-shift:create") { ctx, r ->
+    val createShift = define.staff<Request<ShiftCreateResource, ShiftBody>, IdBody>(Operations.ShiftCreate) { ctx, r ->
         val advisor = AdvisorId(r.resource.advisor)
         val id = schedule.addShift(ctx, BranchId(r.resource.branch), advisor, Span(r.body.from, r.body.to), r.body.kind)
 
         IdBody(id.value)
     }
-    val deleteShift = define.staff<ShiftResource, Unit>("schedule-shift:delete") { ctx, r ->
+    val deleteShift = define.staff<ShiftResource, Unit>(Operations.ShiftDelete) { ctx, r ->
         schedule.removeShift(ctx, BranchId(r.branch), AdvisorId(r.advisor), ShiftId(r.shift))
     }
-    val grantSkill = define.staff<SkillResource, Unit>("schedule-skill:put") { ctx, r ->
+    val grantSkill = define.staff<SkillResource, Unit>(Operations.SkillPut) { ctx, r ->
         advisors.grantSkill(ctx, BranchId(r.branch), AdvisorId(r.advisor), SkillId(r.skill))
     }
-    val revokeSkill = define.staff<SkillResource, Unit>("schedule-skill:delete") { ctx, r ->
+    val revokeSkill = define.staff<SkillResource, Unit>(Operations.SkillDelete) { ctx, r ->
         advisors.revokeSkill(ctx, BranchId(r.branch), AdvisorId(r.advisor), SkillId(r.skill))
     }
-    val setActive = define.staff<Request<ActiveResource, ActiveBody>, Unit>("schedule-active:put") { ctx, r ->
+    val setActive = define.staff<Request<ActiveResource, ActiveBody>, Unit>(Operations.ActivePut) { ctx, r ->
         advisors.setActive(ctx, BranchId(r.resource.branch), AdvisorId(r.resource.advisor), r.body.active)
     }
 
-    restBody(HttpMethod.Post, staffOnly, createShift, HttpStatusCode.Created)
-    rest(HttpMethod.Delete, staffOnly, deleteShift, HttpStatusCode.NoContent)
-    rest(HttpMethod.Put, staffOnly, grantSkill, HttpStatusCode.NoContent)
-    rest(HttpMethod.Delete, staffOnly, revokeSkill, HttpStatusCode.NoContent)
-    restBody(HttpMethod.Put, staffOnly, setActive, HttpStatusCode.NoContent)
+    restBody(HttpMethod.Post, serviceChecks, createShift, HttpStatusCode.Created)
+    rest(HttpMethod.Delete, serviceChecks, deleteShift, HttpStatusCode.NoContent)
+    rest(HttpMethod.Put, serviceChecks, grantSkill, HttpStatusCode.NoContent)
+    rest(HttpMethod.Delete, serviceChecks, revokeSkill, HttpStatusCode.NoContent)
+    restBody(HttpMethod.Put, serviceChecks, setActive, HttpStatusCode.NoContent)
 }

@@ -4,6 +4,7 @@ import booking.models.BookingId
 import booking.modules.booking.domain.BookingChangeService
 import booking.modules.booking.domain.BookingConfirmService
 import booking.modules.booking.domain.models.ConfirmRequest
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.inbound.http.models.BookingResponse
 import booking.modules.booking.inbound.http.models.RescheduleBody
 import booking.modules.booking.inbound.http.models.VersionBody
@@ -25,7 +26,7 @@ import za.skadush.framework.http.EndpointDefiner
  */
 fun Route.confirmRoute(confirm: BookingConfirmService, define: EndpointDefiner) {
     val create = define.customer<Request<ConfirmResource, ConfirmRequest>, BookingResponse>(
-        "booking:create",
+        Operations.BookingConfirm,
     ) { ctx, r ->
         confirm.confirm(ctx, r.email(), r.body).toResponse()
     }
@@ -38,11 +39,13 @@ fun Route.confirmRoute(confirm: BookingConfirmService, define: EndpointDefiner) 
  * takes the shared lock of its branch, checks the owner and the version, then writes the change and its outbox row.
  */
 fun Route.customerChangeRoutes(changes: BookingChangeService, define: EndpointDefiner) {
-    val cancel = define.customer<Request<CancelResource, VersionBody>, BookingResponse>("booking:cancel") { ctx, r ->
+    val cancel = define.customer<Request<CancelResource, VersionBody>, BookingResponse>(
+        Operations.BookingCancel,
+    ) { ctx, r ->
         changes.cancel(ctx, BookingId(r.resource.booking), r.body.version).toResponse()
     }
     val reschedule = define.customer<Request<RescheduleResource, RescheduleBody>, BookingResponse>(
-        "booking:reschedule",
+        Operations.BookingReschedule,
     ) { ctx, r ->
         changes.reschedule(ctx, BookingId(r.resource.booking), r.body.version, r.body.start).toResponse()
     }

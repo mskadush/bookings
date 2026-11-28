@@ -4,6 +4,7 @@ import booking.models.Assignment
 import booking.models.BookingId
 import booking.models.BranchId
 import booking.modules.booking.domain.models.BookingOperation
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.outbound.persistence.assignmentsOf
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchOf
@@ -41,10 +42,12 @@ class StaffAccessService(private val db: Db, private val clock: Clock) {
      * The authorizer, asked at the entry of every service function that acts on a branch: the caller may run [op] on
      * [branchId] if an assignment valid there today holds the operation's permission, else 403
      * `forbidden_<permission>`.
-     * An operation with no permission (the customer ones) passes; the gate already checked the caller's kind.
+     * An operation with no permission (the customer ones) passes, and needs no branch; the gate already checked the
+     * caller's kind.
      */
-    suspend fun ensure(ctx: RequestContext, op: BookingOperation, branchId: BranchId) {
+    suspend fun ensure(ctx: RequestContext, op: BookingOperation, branchId: BranchId? = null) {
         val permission = op.permission ?: return
+        requireNotNull(branchId) { "Operation ${op.id} needs a permission, so it needs a branch" }
         val held = db.reading {
             val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
             permissionsOf(permissionSetsAt(ctx.userId, branchId, today)).map { PermissionId(it) }.toSet()
@@ -52,8 +55,11 @@ class StaffAccessService(private val db: Db, private val clock: Clock) {
         authorizer.ensure(Ask(Held(held), permission, branchId.value.toString()))
     }
 
-    /** One page of the assignments of [subject] valid today, each on its branch's own date, by branch. */
-    suspend fun assignments(subject: String, page: Int?, size: Int?): PageResponse<Assignment> {
+    /** One page of the assignments of the caller valid today, each on its branch's own date, by branch. */
+    suspend fun assignments(ctx: RequestContext, page: Int?, size: Int?): PageResponse<Assignment> {
+        ensure(ctx, Operations.StaffMe)
+
+        val subject = ctx.userId
         val now = clock.instant()
         return db.page(
             page, size, SortSpec.asc("branch"), { assignmentsOf(subject, now, it) }, { countAssignments(subject, now) },
