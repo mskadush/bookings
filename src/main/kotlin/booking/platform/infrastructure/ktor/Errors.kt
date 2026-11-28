@@ -8,6 +8,7 @@ import za.skadush.framework.models.ModulithException
 /** Metadata keys with this prefix are public: the error glue merges their JSON value into the response top level. */
 const val BODY_PREFIX = "body."
 
+// TODO: MS - these types of wrapper function breaks the rule of grep unique messages. Always write the message at the call site.
 /** A 409: the request cannot be applied to the current state. [code] is the stable key the client reads. */
 fun conflict(code: String, body: Map<String, String> = emptyMap(), cause: Throwable? = null) =
     ModulithException(

@@ -27,12 +27,16 @@ import kotlin.reflect.typeOf
 /** Manager routes on one advisor: shifts, skills and the active switch. */
 internal fun Route.advisorRoutes(policies: BranchPolicies, schedule: ScheduleService, advisors: AdvisorService) {
     val manage = Access.Policy(policies.manage)
+    // TODO: MS - Please add some space between blocks of logic. it's hard to read a wall of text.
+    // TODO: MS - ShiftCreateResource, etc. can be defines once and used to derive the name of the operation, no?
     post<ShiftCreateResource>(manage, "schedule-shift:create", HttpStatusCode.Created) { r ->
         val m = managed(policies, r.branch, Operations.ShiftCreate)
         val body = receiveBody<ShiftBody>()
         val id = schedule.addShift(m.ctx, m.branchId, AdvisorId(r.advisor), Span(body.from, body.to), body.kind)
         call.respond(HttpStatusCode.Created, IdBody(id.value))
+        // TODO: MS - can documented not read the generic from the post's return?
     }.documented<ShiftCreateResource>("createShift", typeOf<IdBody>(), typeOf<ShiftBody>(), HttpStatusCode.Created)
+    // TODO: MS - Can we have documentation for the flow each route takes.
     delete<ShiftResource>(manage, "schedule-shift:delete", HttpStatusCode.NoContent) { r ->
         val m = managed(policies, r.branch, Operations.ShiftDelete)
         schedule.removeShift(m.ctx, m.branchId, AdvisorId(r.advisor), ShiftId(r.shift))

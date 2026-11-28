@@ -15,6 +15,7 @@ import za.skadush.framework.models.ModulithException
 /** A seed block: its id is recorded once it has run, so its content is never edited afterwards. */
 class SeedBlock(val id: String, val run: ReadTx.() -> Unit)
 
+// TODO: MS - Let's move SEED_BLOCKS to a file
 // Append-only. A new capability is a new block at the end; a block that has shipped is never changed.
 private val SEED_BLOCKS = listOf(
     SeedBlock("2026-11-27-initial-roles") {

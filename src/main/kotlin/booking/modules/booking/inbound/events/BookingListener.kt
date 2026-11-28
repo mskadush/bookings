@@ -14,6 +14,7 @@ class BookingListener(private val delivery: MailDeliveryService) {
     /** Runs until the process stops. */
     fun run() {
         var lastPrune = Instant.EPOCH
+        // TODO: MS - Why do we need while true/running/listening? seems like hacks that can be avoided by using channels
         while (true) {
             var claimed = 0
             try {

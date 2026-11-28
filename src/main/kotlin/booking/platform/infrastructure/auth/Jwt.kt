@@ -24,6 +24,7 @@ import java.net.URI
 /** How one token provider verifies tokens. Production uses [jwks]; tests use a fixed key. */
 typealias AuthSetup = JWTAuthenticationProvider.Config.() -> Unit
 
+// TODO: MS - Let's abolish the term "role" (we prefer permission sets, so rbac doesn't leak into the way we write code.)
 /** A verified token: the subject, the provider it came from ([kind]), the roles it claims and its email claim. */
 class KindedPrincipal(val subject: String, val kind: String, val roles: Set<String>, val email: String?)
 

@@ -26,6 +26,7 @@ class AvailabilityService(private val db: Db, private val clock: Clock) {
     suspend fun branches(skill: SkillId): List<BranchSummary> = db.reading { branchesWithSkill(skill) }
 
     /** The free start times of [typeId] at [branchId] on [day], in the branch's zone. */
+    // TODO: MS - We need to discuss where it's required to lock at a whole function level vs minimal locking. when we do this, it should be done after a survey of all locking patterns
     suspend fun freeTimes(branchId: BranchId, typeId: AppointmentTypeId, day: LocalDate): FreeDay = db.reading {
         val type = appointmentType(typeId)
         val branch = branchInfo(branchId)

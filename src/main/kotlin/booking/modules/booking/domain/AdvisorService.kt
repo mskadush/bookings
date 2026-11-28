@@ -25,6 +25,7 @@ class AdvisorService(private val db: Db, private val lock: BranchLock, private v
         lock.run(branchId, LockMode.EXCLUSIVE, block)
 
     suspend fun grantSkill(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, skillId: SkillId) =
+    // TODO: MS - Why do we have to call reconcile after each db edit?
         write(branchId) {
             grantSkill(advisorId, skillId)
             reassign.reconcile(ctx, this, advisorId)

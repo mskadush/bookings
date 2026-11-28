@@ -86,6 +86,7 @@ internal fun BranchTx.confirmedRows(advisorId: AdvisorId?, within: Span, after: 
                 (Bookings.period overlaps within)
         }
         .orderBy(Bookings.id)
+        // TODO: MS - We need to have an explicit limit and paging for all queries returning results.
         .forUpdate(LOCK_BOOKING)
         .map { it.row() }
         .filter { it.slot.end > after }

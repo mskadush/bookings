@@ -8,6 +8,7 @@ private const val DIR = "db/migration"
 private const val LOCK_KEY = 727_274
 private val NAME = Regex("V\\d{14}__\\w+\\.sql")
 
+// TODO: MS - Why don't we use flyway here?
 private fun migrationSql(): Map<String, String> {
     val loader = Thread.currentThread().contextClassLoader
     val dir = checkNotNull(loader.getResource(DIR)) { "no $DIR on the classpath" }

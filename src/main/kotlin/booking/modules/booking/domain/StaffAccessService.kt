@@ -41,6 +41,7 @@ class StaffAccessService(private val db: Db, private val clock: Clock) {
             val roles = rolesAt(subject, branchId, today)
             roles to permissionsOf(roles).map { PermissionId(it) }.toSet()
         }
+        // TODO: MS - Why don't we see the authorizer being called at the entry point of every service?
         authorizer.ensure(Ask(Held(held), permission, branchId.value.toString()))
         return Staff(subject, if ("manager" in roles) "manager" else roles.first())
     }

@@ -45,6 +45,7 @@ class ReassignService(private val clock: Clock, private val events: BookingEvent
         advisorId: AdvisorId? = null,
         within: Span? = null,
     ): Int = with(tx) {
+        // TODO: MS - In this function, where does any db write happen?
         val now = clock.instant()
         val branch = branchInfo(branchId)
         val days = HashMap<Pair<UUID, String>, DayData>()
