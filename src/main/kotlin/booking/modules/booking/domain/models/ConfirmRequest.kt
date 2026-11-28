@@ -2,6 +2,7 @@ package booking.modules.booking.domain.models
 
 import booking.models.AppointmentTypeId
 import booking.models.BranchId
+import booking.platform.infrastructure.ktor.requireValidDomain
 import kotlinx.serialization.Serializable
 import za.skadush.framework.models.InstantIsoSerializer
 import java.time.Instant
@@ -12,4 +13,8 @@ class ConfirmRequest(
     val branchId: BranchId,
     val typeId: AppointmentTypeId,
     @Serializable(with = InstantIsoSerializer::class) val start: Instant,
-)
+) {
+    init {
+        requireValidDomain(serializer(), this)
+    }
+}

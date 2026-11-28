@@ -1,11 +1,19 @@
 package booking.modules.booking.domain.models
 
+import booking.platform.infrastructure.ktor.requireValidDomain
+import kotlinx.serialization.Serializable
+import za.skadush.framework.models.InstantIsoSerializer
 import java.time.Duration
 import java.time.Instant
 
 /** A half-open time range: start included, end excluded. */
-class Span(val start: Instant, val end: Instant) {
+@Serializable
+class Span(
+    @Serializable(with = InstantIsoSerializer::class) val start: Instant,
+    @Serializable(with = InstantIsoSerializer::class) val end: Instant,
+) {
     init {
+        requireValidDomain(serializer(), this)
         require(start < end) { "empty span $start..$end" }
     }
 
