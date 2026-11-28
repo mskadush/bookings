@@ -2,18 +2,8 @@
 
 ## Signal path
 
-```mermaid
-flowchart LR
-  JVM["API and outbox JVMs + OTel Java agent 2.34.0"] -->|"OTLP http/protobuf traces"| T["Tempo :4318"]
-  JVM -->|"OTLP metrics, every 10 s"| P["Prometheus OTLP receiver"]
-  JVM -->|"OTLP logs"| L["Loki /otlp"]
-  PG["Patroni :8008/metrics"] -->|"scrape"| P
-  TR["Traefik :8082"] -->|"scrape"| P
-  P --> AL["alerts.yml"]
-  G["Grafana :3000"] --> P
-  G --> L
-  G --> T
-```
+<!-- source: diagrams/signal-path.d2, render with scripts/diagrams.sh -->
+![Telemetry signal path](diagrams/signal-path.svg)
 
 The agent is attached in `Dockerfile` (`JAVA_TOOL_OPTIONS=-javaagent:/otel/agent.jar`). Endpoints and intervals are env in
 `compose.yaml:39`. `OTEL_SERVICE_NAME` is `booking-api` for `api1/2` and `booking-outbox` for `outbox1/2`. The app has no

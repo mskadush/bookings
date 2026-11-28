@@ -2,32 +2,8 @@
 
 ## Components
 
-```mermaid
-flowchart LR
-  user["Browser"] -->|"customer.localhost / staff.localhost :8000"| T["Traefik"]
-  user -->|"api.localhost"| T
-  user -->|"idp.localhost"| T
-  T --> WC["web-customer x2 (nginx)"]
-  T --> WS["web-staff x2 (nginx)"]
-  T -->|"/healthz health check"| A["api1, api2 (Ktor)"]
-  T --> IDP["mock-idp (mock-oauth2-server)"]
-  A -->|"JWKS fetch"| IDP
-  A -->|"JDBC, targetServerType=primary"| PG["pg1, pg2 (Patroni/Spilo)"]
-  PG ---|"leader lock"| E["etcd1, etcd2, etcd3"]
-  PG -->|"sync replication"| PG
-  O["outbox1, outbox2"] -->|"claim, mark sent"| PG
-  O -->|"POST /v3/mail/send"| WM["WireMock (SendGrid)"]
-  A -.->|"NOTIFY, LISTEN, SSE"| WS
-  A -->|"OTLP traces"| TE["Tempo"]
-  A -->|"OTLP metrics"| P["Prometheus"]
-  A -->|"OTLP logs"| L["Loki"]
-  O -->|"OTLP"| P
-  P -->|"scrape /metrics"| PG
-  P -->|"scrape :8082"| T
-  G["Grafana"] --> P
-  G --> L
-  G --> TE
-```
+<!-- source: diagrams/architecture.d2, render with scripts/diagrams.sh -->
+![Tier-1 components and traffic by zone](diagrams/architecture.svg)
 
 | Component | Service names | Notes |
 |---|---|---|

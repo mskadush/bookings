@@ -1,0 +1,31 @@
+# Telemetry signal path: the OTel Java agent in each JVM exports straight to the backends (no collector).
+direction: right
+
+jvms: "JVMs (OTel Java agent 2.34.0)" {
+  direction: down
+  api: "api1, api2\nbooking-api"
+  outbox: "outbox1, outbox2\nbooking-outbox"
+}
+
+scraped: Scraped {
+  direction: down
+  patroni: "Patroni pg1, pg2\n:8008 /metrics"
+  traefik: "Traefik\n:8082"
+}
+
+backends: Backends {
+  direction: down
+  tempo: "Tempo\n:4318 OTLP/HTTP"
+  loki: "Loki\n/otlp"
+  prometheus: "Prometheus\nOTLP receiver"
+  alerts: alerts.yml
+}
+
+grafana: "Grafana\n:3000"
+
+jvms -> backends.tempo: "OTLP http/protobuf traces"
+jvms -> backends.loki: "OTLP logs"
+jvms -> backends.prometheus: "OTLP metrics, every 10 s"
+scraped -> backends.prometheus: "HTTP scrape, 10 s" { style.stroke-dash: 3 }
+backends.prometheus -> backends.alerts: rules
+grafana -> backends: "query (Prometheus, Loki, Tempo)"
