@@ -31,10 +31,8 @@ fun Application.module(root: CompositionRoot) {
             confirmRoute(booking.confirm)
             customerChangeRoutes(booking.changes)
             staffMeRoute(booking.access)
-            scheduleRoutes(booking.policies, booking.schedule, booking.advisors)
-            staffBookingRoutes(
-                booking.access, booking.policies, booking.calendar, booking.branchEvents, booking.changes,
-            )
+            scheduleRoutes(booking.schedule, booking.advisors)
+            staffBookingRoutes(booking.calendar, booking.branchEvents, booking.changes)
         }
     }
 }

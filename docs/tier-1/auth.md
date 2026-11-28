@@ -9,11 +9,11 @@ answers a bare 401. The decision after that is the policy of each route, never t
 |---|---|---|
 | `CustomerSignedIn` | caller kind is customer | 403 `forbidden_customer_only` |
 | `StaffSignedIn` | kind staff and `roles` has `staff` or `manager` | 403 `no_staff_role` |
-| `CanViewBranch`, `CanChangeBooking`, `CanManageSchedule` | `StaffSignedIn`, then `staff_assignment` gives the permission on the branch | 403 `forbidden_<permission>` |
 
 A customer token on a staff route, or a staff token on a customer route, is 403 (a token of the wrong kind verifies, so
-it is refused by the policy). The three branch policies are deferred: the gate runs before the handler, the handler runs
-the branch check through `BranchPolicy.check`, which calls `StaffAccessService.staffFor`.
+it is refused by the policy). The branch check is not a route policy: every staff-facing service function opens with
+`access.ensure(ctx, Operations.X, branchId)` (`StaffAccessService.ensure`), which reads the caller's assignments valid
+today on that branch and asks the authorizer for the operation's permission, else 403 `forbidden_<permission>`.
 
 | | Customer | Staff |
 |---|---|---|

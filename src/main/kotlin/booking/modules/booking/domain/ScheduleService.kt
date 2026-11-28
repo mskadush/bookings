@@ -7,6 +7,7 @@ import booking.models.ClosureId
 import booking.models.Shift
 import booking.models.ShiftId
 import booking.modules.booking.domain.models.Hours
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.outbound.persistence.BranchLock
@@ -30,11 +31,14 @@ import java.time.DayOfWeek
 
 /**
  * Manager changes to a branch's schedule. Each write runs under the exclusive branch lock and then
- * reconciles the bookings it may have broken. Who may call it is decided by the route, not here, so [RequestContext]
- * is passed on to the reassign sweep only.
+ * reconciles the bookings it may have broken. Each function asks the authorizer first.
  */
-@Suppress("UnusedParameter")
-class ScheduleService(private val db: Db, private val lock: BranchLock, private val reassign: ReassignService) {
+class ScheduleService(
+    private val db: Db,
+    private val lock: BranchLock,
+    private val reassign: ReassignService,
+    private val access: StaffAccessService,
+) {
     private suspend fun <T> write(branchId: BranchId, block: BranchTx.() -> T): T =
         lock.run(branchId, LockMode.EXCLUSIVE, block)
 
@@ -42,34 +46,55 @@ class ScheduleService(private val db: Db, private val lock: BranchLock, private 
         reassign.reconcile(ctx, this, advisorId, within)
     }
 
-    suspend fun setOpeningHours(ctx: RequestContext, branchId: BranchId, day: DayOfWeek, hours: Hours) =
+    /** Sets the opening hours of [day]. */
+    suspend fun setOpeningHours(ctx: RequestContext, branchId: BranchId, day: DayOfWeek, hours: Hours) {
+        access.ensure(ctx, Operations.HoursPut, branchId)
+
         write(branchId) {
             putOpeningHours(day, hours)
             settle(ctx)
         }
+    }
 
-    suspend fun addClosure(ctx: RequestContext, branchId: BranchId, span: Span, reason: String): ClosureId =
-        write(branchId) { addClosure(span, reason).also { settle(ctx, within = span) } }
+    /** Closes the branch for [span]. */
+    suspend fun addClosure(ctx: RequestContext, branchId: BranchId, span: Span, reason: String): ClosureId {
+        access.ensure(ctx, Operations.ClosureCreate, branchId)
 
-    suspend fun removeClosure(ctx: RequestContext, branchId: BranchId, closureId: ClosureId) =
+        return write(branchId) { addClosure(span, reason).also { settle(ctx, within = span) } }
+    }
+
+    /** Removes a closure. */
+    suspend fun removeClosure(ctx: RequestContext, branchId: BranchId, closureId: ClosureId) {
+        access.ensure(ctx, Operations.ClosureDelete, branchId)
+
         write(branchId) {
             removeClosure(closureId)
             settle(ctx)
         }
+    }
 
+    /** Adds a shift or leave to an advisor. */
     suspend fun addShift(
         ctx: RequestContext,
         branchId: BranchId,
         advisorId: AdvisorId,
         span: Span,
         kind: ShiftKind,
-    ): ShiftId = write(branchId) { addShift(advisorId, span, kind).also { settle(ctx, advisorId) } }
+    ): ShiftId {
+        access.ensure(ctx, Operations.ShiftCreate, branchId)
 
-    suspend fun removeShift(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, shiftId: ShiftId) =
+        return write(branchId) { addShift(advisorId, span, kind).also { settle(ctx, advisorId) } }
+    }
+
+    /** Removes a shift or leave of an advisor. */
+    suspend fun removeShift(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, shiftId: ShiftId) {
+        access.ensure(ctx, Operations.ShiftDelete, branchId)
+
         write(branchId) {
             removeShift(advisorId, shiftId)
             settle(ctx, advisorId)
         }
+    }
 
     /** One page of the closures that overlap [window], oldest first. */
     suspend fun closures(
@@ -78,9 +103,14 @@ class ScheduleService(private val db: Db, private val lock: BranchLock, private 
         window: Span,
         page: Int?,
         size: Int?,
-    ): PageResponse<Closure> = db.page(
-        page, size, SortSpec.asc("period"), { closures(branchId, window, it) }, { countClosures(branchId, window) },
-    )
+    ): PageResponse<Closure> {
+        access.ensure(ctx, Operations.ClosureList, branchId)
+
+        return db.page(
+            page, size, SortSpec.asc("period"),
+            { closures(branchId, window, it) }, { countClosures(branchId, window) },
+        )
+    }
 
     /** One page of the shifts and leave of [advisorId] that overlap [window], oldest first. */
     suspend fun shifts(
@@ -90,8 +120,12 @@ class ScheduleService(private val db: Db, private val lock: BranchLock, private 
         window: Span,
         page: Int?,
         size: Int?,
-    ): PageResponse<Shift> = db.page(
-        page, size, SortSpec.asc("period"),
-        { shiftsOf(branchId, advisorId, window, it) }, { countShifts(branchId, advisorId, window) },
-    )
+    ): PageResponse<Shift> {
+        access.ensure(ctx, Operations.ShiftList, branchId)
+
+        return db.page(
+            page, size, SortSpec.asc("period"),
+            { shiftsOf(branchId, advisorId, window, it) }, { countShifts(branchId, advisorId, window) },
+        )
+    }
 }

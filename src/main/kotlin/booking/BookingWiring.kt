@@ -12,7 +12,6 @@ import booking.modules.booking.domain.ReassignService
 import booking.modules.booking.domain.ScheduleService
 import booking.modules.booking.domain.StaffAccessService
 import booking.modules.booking.inbound.events.BookingListener
-import booking.modules.booking.inbound.http.BranchPolicies
 import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.events.BranchNotificationSource
 import booking.modules.booking.outbound.mail.SendGridClient
@@ -42,13 +41,13 @@ class BookingWiring(private val platform: PlatformWiring) {
     val confirm by lazy { BookingConfirmService(lock, clock, publisher) }
 
     /** Cancels, finishes and reschedules bookings. */
-    val changes by lazy { BookingChangeService(db, lock, clock, publisher) }
+    val changes by lazy { BookingChangeService(db, lock, clock, publisher, access) }
 
     /** Opening hours, closures and shifts. */
-    val schedule by lazy { ScheduleService(db, lock, reassign) }
+    val schedule by lazy { ScheduleService(db, lock, reassign, access) }
 
     /** Advisor skills and the active switch. */
-    val advisors by lazy { AdvisorService(db, lock, reassign) }
+    val advisors by lazy { AdvisorService(db, lock, reassign, access) }
 
     /** Branches and free times for the picker. */
     val availability by lazy { AvailabilityService(db, clock) }
@@ -57,13 +56,10 @@ class BookingWiring(private val platform: PlatformWiring) {
     val access by lazy { StaffAccessService(db, clock) }
 
     /** The staff calendar. */
-    val calendar by lazy { CalendarService(db, clock) }
+    val calendar by lazy { CalendarService(db, clock, access) }
 
     /** Live branch events for the staff stream. */
-    val branchEvents by lazy { BranchEventsService(branchNotifications) }
-
-    /** The branch-level policies the staff routes share. */
-    val policies by lazy { BranchPolicies(access, platform.engine) }
+    val branchEvents by lazy { BranchEventsService(branchNotifications, access) }
 
     /** The mail provider. */
     val sendGrid by lazy {

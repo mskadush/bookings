@@ -3,8 +3,10 @@ package booking.modules.booking.domain
 import booking.models.Booking
 import booking.models.BookingId
 import booking.modules.booking.domain.models.BookingCancelledEvent
+import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.domain.models.BookingFinishedEvent
 import booking.modules.booking.domain.models.BookingRescheduledEvent
+import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.domain.models.Target
 import booking.modules.booking.outbound.events.BookingEventPublisher
@@ -20,6 +22,7 @@ import booking.modules.booking.outbound.persistence.moveBooking
 import booking.modules.booking.outbound.persistence.reading
 import booking.modules.booking.outbound.persistence.setStatus
 import booking.platform.infrastructure.auth.CUSTOMER
+import booking.platform.infrastructure.auth.STAFF
 import booking.platform.infrastructure.auth.who
 import booking.platform.infrastructure.persistence.Db
 import io.ktor.http.HttpStatusCode
@@ -36,9 +39,11 @@ class BookingChangeService(
     private val lock: BranchLock,
     private val clock: Clock,
     private val events: BookingEventPublisher,
+    private val access: StaffAccessService,
 ) {
     /** Customer or staff cancels. The time frees at once. */
-    suspend fun cancel(ctx: RequestContext, id: BookingId, version: Int): Booking = inBranchOf(id) {
+    suspend fun cancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
+        inBranchOf(ctx, id, if (ctx.caller.kind == STAFF) Operations.StaffBookingCancel else Operations.BookingCancel) {
         val cancelled = setStatus(lockRow(id, version, ctx), "CANCELLED")
         events.publish(this, BookingCancelledEvent(cancelled.id, cancelled.version, ctx.who()))
         cancelled
@@ -54,7 +59,7 @@ class BookingChangeService(
                 message = "Finish status was neither COMPLETED nor NO_SHOW",
             )
         }
-        return inBranchOf(id) {
+        return inBranchOf(ctx, id, Operations.StaffBookingStatus) {
             val row = lockRow(id, version, ctx)
             if (row.slot.end > clock.instant()) {
                 throw ModulithException(
@@ -72,7 +77,7 @@ class BookingChangeService(
 
     /** Moves the booking to [start], keeping its advisor when free. Same rules and 409 as a confirm. */
     suspend fun reschedule(ctx: RequestContext, id: BookingId, version: Int, start: Instant): Booking =
-        inBranchOf(id) {
+        inBranchOf(ctx, id, Operations.BookingReschedule) {
             val row = lockRow(id, version, ctx)
             val duration = row.slot.length()
             val branch = branchInfo(branchId)
@@ -94,9 +99,19 @@ class BookingChangeService(
             moved
         }
 
-    // The branch comes from the booking row, then its lock is taken before the booking row itself.
-    private suspend fun <T> inBranchOf(id: BookingId, block: BranchTx.() -> T): T =
-        lock.run(db.reading { branchOf(id) }, LockMode.SHARED, block)
+    // The branch comes from the booking row, never the request: the authorizer asks about it, then its lock is taken
+    // before the booking row itself.
+    private suspend fun <T> inBranchOf(
+        ctx: RequestContext,
+        id: BookingId,
+        op: BookingOperation,
+        block: BranchTx.() -> T,
+    ): T {
+        val branchId = db.reading { branchOf(id) }
+        access.ensure(ctx, op, branchId)
+
+        return lock.run(branchId, LockMode.SHARED, block)
+    }
 
     // A stale version is re-read by the client, never retried.
     private fun BranchTx.lockRow(id: BookingId, version: Int, ctx: RequestContext): BookingRow {

@@ -41,7 +41,7 @@ class PlatformWiring(val config: AppConfig, private val overrides: WiringOverrid
         overrides.staffAuth ?: jwks(config.staff.issuer, config.staff.jwksUrl, config.token.audience)
     }
 
-    /** The authorization engine the gate and the branch policies share. */
+    /** The authorization engine the gate runs. */
     val engine by lazy { AuthzEngine() }
 
     /** The edge the route verbs run on, with one rate-limit bucket per key. */

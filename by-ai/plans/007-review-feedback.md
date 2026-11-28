@@ -23,7 +23,7 @@ Wire codes, statuses and paths do not change. Each theme is one commit; each bat
 
 ### Batch B
 - [x] T3 paging in the query for the seven list endpoints; keyset batches of 200 in reconcile; Konsist on `List` repository functions
-- [ ] T2 `access.ensure(ctx, Operations.X, branchId)` at the entry of every public service function; `managed()` and route-level staff policy removed
+- [x] T2 `access.ensure(ctx, Operations.X, branchId)` at the entry of every public service function; `managed()` and route-level staff policy removed
 - [ ] T7 `Endpoint<In, Out>` per operation and a generic `RestMount` adapter; paths, statuses and OpenAPI paths unchanged; blank lines between logical steps
 
 ### Batch C

@@ -3,8 +3,6 @@ package booking.modules.booking.domain
 import booking.models.Assignment
 import booking.models.BookingId
 import booking.models.BranchId
-import booking.models.PermissionSet
-import booking.models.Staff
 import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.outbound.persistence.assignmentsOf
 import booking.modules.booking.outbound.persistence.branchInfo
@@ -19,6 +17,7 @@ import za.skadush.framework.authz.Ask
 import za.skadush.framework.authz.Authorizer
 import za.skadush.framework.authz.HeldPermissions
 import za.skadush.framework.authz.PermissionId
+import za.skadush.framework.context.RequestContext
 import za.skadush.framework.models.PageResponse
 import za.skadush.framework.models.SortSpec
 import java.time.Clock
@@ -38,17 +37,19 @@ class StaffAccessService(private val db: Db, private val clock: Clock) {
      */
     suspend fun branchOfBooking(bookingId: BookingId): BranchId = db.reading { branchOf(bookingId) }
 
-    /** [subject] as staff running [op] on [branchId] today, or 403 `forbidden_<permission>`. */
-    suspend fun staffFor(subject: String, branchId: BranchId, op: BookingOperation): Staff {
-        val permission = checkNotNull(op.permission) { "${op.id} needs no staff permission" }
-        val (sets, held) = db.reading {
+    /**
+     * The authorizer, asked at the entry of every service function that acts on a branch: the caller may run [op] on
+     * [branchId] if an assignment valid there today holds the operation's permission, else 403
+     * `forbidden_<permission>`.
+     * An operation with no permission (the customer ones) passes; the gate already checked the caller's kind.
+     */
+    suspend fun ensure(ctx: RequestContext, op: BookingOperation, branchId: BranchId) {
+        val permission = op.permission ?: return
+        val held = db.reading {
             val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
-            val sets = permissionSetsAt(subject, branchId, today)
-            sets to permissionsOf(sets).map { PermissionId(it) }.toSet()
+            permissionsOf(permissionSetsAt(ctx.userId, branchId, today)).map { PermissionId(it) }.toSet()
         }
-        // TODO: MS - Why don't we see the authorizer being called at the entry point of every service?
         authorizer.ensure(Ask(Held(held), permission, branchId.value.toString()))
-        return Staff(subject, (if (PermissionSet("manager") in sets) PermissionSet("manager") else sets.first()).name)
     }
 
     /** One page of the assignments of [subject] valid today, each on its branch's own date, by branch. */

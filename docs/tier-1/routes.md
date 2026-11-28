@@ -17,8 +17,8 @@ a unique `operationId` (a Stove test checks the count).
 | none | `Access.Public`, no token |
 | customer | Policy `CustomerSignedIn`: token from the customer issuer. A staff token is 403 `forbidden_customer_only` |
 | staff | Policy `StaffSignedIn`: token from the staff issuer with `roles` containing `staff` or `manager`, else 403 `no_staff_role`. A customer token is 403 |
-| staff, branch | Staff, plus `CanViewBranch` or `CanChangeBooking`: a `staff_assignment` row valid today for the booking's or path's branch, else 403 `forbidden_<permission>` |
-| manager | Staff, plus `CanManageSchedule`: the assignment permission set is `manager`, else 403 `forbidden_schedule_read` or `forbidden_schedule_write` |
+| staff, branch | Staff at the edge; the service then asks the authorizer for the operation's permission on the booking's or path's branch (a `staff_assignment` row valid today), else 403 `forbidden_<permission>` |
+| manager | The schedule operations need `schedule.read` or `schedule.write`, which the `manager` permission set holds: 403 `forbidden_schedule_read` or `forbidden_schedule_write` otherwise |
 
 No token, an expired or unverifiable token, a wrong issuer or audience, or a token without `sub` is a bare 401.
 A valid token of the wrong kind is 403 (it was 401 before the policies).
@@ -53,7 +53,7 @@ from parsing, 401 and 403 from the auth layer. There is no 404 and no 422 anywhe
 | 500 | `INTERNAL_ERROR` | Anything unexpected |
 
 Check order for staff booking routes: role claim (403 `no_staff_role`), booking lookup (409 `booking_not_found`), assignment (403 `forbidden_<permission>`), then the change. A staff caller learns which bookings exist on any branch; that is intended.
-For branch routes the branch is read before the assignment check, so an unknown branch is 409 `branch_not_found` before 403.
+For branch routes the branch is read before the assignment check, so an unknown branch is 409 `branch_not_found` before 403. The request body is read before the service runs, so a malformed body is 400 before 403.
 Times are UTC instants in ISO-8601 (`2026-12-01T10:00:00Z`); `day` is a branch-local `YYYY-MM-DD`.
 
 ## Public and customer
