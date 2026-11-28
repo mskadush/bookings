@@ -147,6 +147,16 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
 
     fun at(day: LocalDate, hour: Int, minute: Int = 0): Instant = day.atTime(hour, minute).atZone(zone).toInstant()
 
+    /** A staff context holding the manager permission set at this branch today, as the routes see after sign-in. */
+    fun staffHere(subject: String = "s"): RequestContext {
+        db.exec(
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
+                "VALUES (?, ?, '2000-01-01'::date, '2100-01-01'::date, 'manager')",
+            subject, branchId,
+        )
+        return staff(subject)
+    }
+
     /** A new advisor with the skill and a 09:00-17:00 shift on [TUESDAY]. */
     fun advisor(): AdvisorId {
         Thread.sleep(2) // advisors are tried in id order, and a UUIDv7 only orders across milliseconds
@@ -243,7 +253,10 @@ fun Db.confirm(clock: Clock, who: TestCaller, req: ConfirmRequest): Booking =
     runBlocking { testRoot(this@confirm, clock).booking.confirm.confirm(who.ctx, who.email, req) }
 
 fun Db.cancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
-    runBlocking { testRoot(this@cancel).booking.changes.cancel(ctx, id, version) }
+    runBlocking {
+        val changes = testRoot(this@cancel).booking.changes
+        if (ctx.caller.kind == STAFF) changes.staffCancel(ctx, id, version) else changes.cancel(ctx, id, version)
+    }
 
 fun Db.finish(ctx: RequestContext, clock: Clock, id: BookingId, version: Int, status: String): Booking =
     runBlocking { testRoot(this@finish, clock).booking.changes.finish(ctx, id, version, status) }

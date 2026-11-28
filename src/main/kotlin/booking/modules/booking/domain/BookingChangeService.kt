@@ -22,7 +22,6 @@ import booking.modules.booking.outbound.persistence.moveBooking
 import booking.modules.booking.outbound.persistence.reading
 import booking.modules.booking.outbound.persistence.setStatus
 import booking.platform.infrastructure.auth.CUSTOMER
-import booking.platform.infrastructure.auth.STAFF
 import booking.platform.infrastructure.auth.who
 import booking.platform.infrastructure.persistence.Db
 import io.ktor.http.HttpStatusCode
@@ -41,13 +40,20 @@ class BookingChangeService(
     private val events: BookingEventPublisher,
     private val access: StaffAccessService,
 ) {
-    /** Customer or staff cancels. The time frees at once. */
+    /** The customer cancels their own booking. The time frees at once. */
     suspend fun cancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
-        inBranchOf(ctx, id, if (ctx.caller.kind == STAFF) Operations.StaffBookingCancel else Operations.BookingCancel) {
-        val cancelled = setStatus(lockRow(id, version, ctx), "CANCELLED")
-        events.publish(this, BookingCancelledEvent(cancelled.id, cancelled.version, ctx.who()))
-        cancelled
-    }
+        cancelAs(ctx, id, version, Operations.BookingCancel)
+
+    /** Staff cancel a booking of a branch they hold the permission on. */
+    suspend fun staffCancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
+        cancelAs(ctx, id, version, Operations.StaffBookingCancel)
+
+    private suspend fun cancelAs(ctx: RequestContext, id: BookingId, version: Int, op: BookingOperation): Booking =
+        inBranchOf(ctx, id, op) {
+            val cancelled = setStatus(lockRow(id, version, ctx), "CANCELLED")
+            events.publish(this, BookingCancelledEvent(cancelled.id, cancelled.version, ctx.who()))
+            cancelled
+        }
 
     /** Staff close a past booking as COMPLETED or NO_SHOW. Both keep the time. */
     suspend fun finish(ctx: RequestContext, id: BookingId, version: Int, status: String): Booking {

@@ -13,6 +13,9 @@ import booking.modules.booking.outbound.persistence.page
 import booking.modules.booking.outbound.persistence.permissionSetsAt
 import booking.modules.booking.outbound.persistence.permissionsOf
 import booking.modules.booking.outbound.persistence.reading
+import booking.models.PermissionSet
+import booking.platform.infrastructure.auth.STAFF
+import booking.platform.infrastructure.auth.permissionSets
 import booking.platform.infrastructure.persistence.Db
 import za.skadush.framework.authz.Ask
 import za.skadush.framework.authz.Authorizer
@@ -26,6 +29,8 @@ import java.time.LocalDate
 
 // What a staff caller holds on one branch today, read before the synchronous authorizer runs.
 private class Held(val permissions: Set<PermissionId>)
+
+private val STAFF_PERMISSION_SETS = setOf(PermissionSet("staff"), PermissionSet("manager"))
 
 private val authorizer = Authorizer<Held>(HeldPermissions { held, _ -> held.permissions })
 
@@ -48,12 +53,20 @@ class StaffAccessService(private val db: Db, private val clock: Clock) {
     suspend fun ensure(ctx: RequestContext, op: BookingOperation, branchId: BranchId? = null) {
         val permission = op.permission ?: return
         requireNotNull(branchId) { "Operation ${op.id} needs a permission, so it needs a branch" }
-        val held = db.reading {
-            val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
-            permissionsOf(permissionSetsAt(ctx.userId, branchId, today)).map { PermissionId(it) }.toSet()
+        val held = if (claimsStaff(ctx)) {
+            db.reading {
+                val today = LocalDate.now(clock.withZone(branchInfo(branchId).zone))
+                permissionsOf(permissionSetsAt(ctx.userId, branchId, today)).map { PermissionId(it) }.toSet()
+            }
+        } else {
+            emptySet()
         }
         authorizer.ensure(Ask(Held(held), permission, branchId.value.toString()))
     }
+
+    // A staff token must also claim a staff permission set, as the gate used to check; a customer token holds none.
+    private fun claimsStaff(ctx: RequestContext) =
+        ctx.caller.kind == STAFF && ctx.permissionSets.any { it in STAFF_PERMISSION_SETS }
 
     /** One page of the assignments of the caller valid today, each on its branch's own date, by branch. */
     suspend fun assignments(ctx: RequestContext, page: Int?, size: Int?): PageResponse<Assignment> {

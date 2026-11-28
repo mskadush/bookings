@@ -21,6 +21,7 @@ import za.skadush.framework.http.put
 import za.skadush.framework.http.receiveBody
 import za.skadush.framework.http.requestContext
 import za.skadush.framework.http.sse
+import za.skadush.framework.models.ModulithException
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -98,7 +99,12 @@ internal inline fun <reified R : Any> Route.verb(
     HttpMethod.Post -> post<R>(access, action, status) { r -> handle(r) }
     HttpMethod.Put -> put<R>(access, action, status) { r -> handle(r) }
     HttpMethod.Delete -> delete<R>(access, action, status) { r -> handle(r) }
-    else -> error("No REST verb for ${method.value}")
+    else -> throw ModulithException(
+        statusCode = HttpStatusCode.InternalServerError,
+        errorCode = "unsupported_verb",
+        displayMessage = "Something went wrong.",
+        message = "No REST verb mounts ${method.value}",
+    )
 }
 
 @PublishedApi

@@ -46,7 +46,7 @@ fun Route.staffBookingRoutes(
     val cancel = define.staff<Request<StaffCancelResource, VersionBody>, BookingResponse>(
         Operations.StaffBookingCancel,
     ) { ctx, r ->
-        changes.cancel(ctx, BookingId(r.resource.booking), r.body.version).toResponse()
+        changes.staffCancel(ctx, BookingId(r.resource.booking), r.body.version).toResponse()
     }
     val status = define.staff<Request<StaffStatusResource, StatusBody>, BookingResponse>(
         Operations.StaffBookingStatus,

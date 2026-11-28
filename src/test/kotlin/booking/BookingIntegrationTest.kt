@@ -802,9 +802,10 @@ private class ChangeCases {
         db.cancel(who.ctx, view.id, view.version)
         refused(HttpStatusCode.Conflict, "stale_version") { db.cancel(who.ctx, view.id, view.version) }
         val other = book(f, caller(2), 11)
-        db.reschedule(staff("x"), CLOCK, other.id, other.version, f.at(TUESDAY, 12))
+        val clerk = f.staffHere("x")
+        db.reschedule(clerk, CLOCK, other.id, other.version, f.at(TUESDAY, 12))
         refused(HttpStatusCode.Conflict, "stale_version") {
-            db.reschedule(staff("x"), CLOCK, other.id, other.version, f.at(TUESDAY, 13))
+            db.reschedule(clerk, CLOCK, other.id, other.version, f.at(TUESDAY, 13))
         }
         assertEquals(1, events(view.id, "CANCELLED"))
         assertEquals(0, events(other.id, "CANCELLED"))
@@ -814,7 +815,7 @@ private class ChangeCases {
         val f = Fixture(db)
         val view = book(f, caller(), 10)
         refused(HttpStatusCode.Conflict, "booking_not_found") { db.cancel(caller(9).ctx, view.id, view.version) }
-        assertEquals("CANCELLED", db.cancel(staff(), view.id, view.version).status)
+        assertEquals("CANCELLED", db.cancel(f.staffHere(), view.id, view.version).status)
     }
 
     fun `reschedule moves the booking and mails once`() {
@@ -834,11 +835,12 @@ private class ChangeCases {
         f.closure(f.at(TUESDAY, 12), f.at(TUESDAY, 13))
         val view = book(f, caller(), 10)
         book(f, caller(1), 14)
+        val clerk = f.staffHere()
         refused(HttpStatusCode.Conflict, "slot_taken") {
-            db.reschedule(staff(), CLOCK, view.id, view.version, f.at(TUESDAY, 14))
+            db.reschedule(clerk, CLOCK, view.id, view.version, f.at(TUESDAY, 14))
         }
         refused(HttpStatusCode.Conflict, "closed") {
-            db.reschedule(staff(), CLOCK, view.id, view.version, f.at(TUESDAY, 12))
+            db.reschedule(clerk, CLOCK, view.id, view.version, f.at(TUESDAY, 12))
         }
         assertEquals(0, events(view.id, "RESCHEDULED"))
     }
@@ -847,7 +849,7 @@ private class ChangeCases {
         val f = Fixture(db)
         val first = book(f, caller(), 10)
         val second = book(f, caller(1), 11)
-        val clerk = staff()
+        val clerk = f.staffHere()
         refused(HttpStatusCode.Conflict, "not_past") { db.finish(clerk, CLOCK, first.id, first.version, "COMPLETED") }
         val later = Clock.fixed(f.at(TUESDAY, 18), ZoneOffset.UTC)
         assertEquals("COMPLETED", db.finish(clerk, later, first.id, first.version, "COMPLETED").status)
@@ -928,7 +930,7 @@ private class ReassignCases {
         leave(f, f.advisorId, 9, 12)
         assertEquals("CANCELLED", status(view.id)[0])
         assertEquals(1, outbox(view.id, "CANCELLED"))
-        val e = assertFailsWith<ModulithException> { db.cancel(staff(), view.id, view.version) }
+        val e = assertFailsWith<ModulithException> { db.cancel(f.staffHere(), view.id, view.version) }
         assertEquals("stale_version", e.errorCode)
     }
 
@@ -979,7 +981,7 @@ private class ReassignCases {
             reconcile(f.advisorId)
         }
         assertEquals(second, status(view.id)[1])
-        val failure = assertFailsWith<ModulithException> { db.cancel(staff(), view.id, 1) }
+        val failure = assertFailsWith<ModulithException> { db.cancel(f.staffHere(), view.id, 1) }
         assertEquals(HttpStatusCode.Conflict, failure.statusCode)
     }
 }
