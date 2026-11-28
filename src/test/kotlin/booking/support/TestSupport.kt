@@ -147,8 +147,9 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
 
     fun at(day: LocalDate, hour: Int, minute: Int = 0): Instant = day.atTime(hour, minute).atZone(zone).toInstant()
 
-    /** A staff context holding the manager permission set at this branch today, as the routes see after sign-in. */
+    /** A staff context holding the manager permission set at this branch today, with the catalogue seeded. */
     fun staffHere(subject: String = "s"): RequestContext {
+        testRoot(db).booking.authorizerBoot.boot() // a TestDb schema has no permission grants until booted
         db.exec(
             "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
                 "VALUES (?, ?, '2000-01-01'::date, '2100-01-01'::date, 'manager')",

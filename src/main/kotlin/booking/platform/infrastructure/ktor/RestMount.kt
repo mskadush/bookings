@@ -103,7 +103,8 @@ internal inline fun <reified R : Any> Route.verb(
         statusCode = HttpStatusCode.InternalServerError,
         errorCode = "unsupported_verb",
         displayMessage = "Something went wrong.",
-        message = "No REST verb mounts ${method.value}",
+        message = "No REST verb mounts the method",
+        metadata = mapOf("method" to method.value),
     )
 }
 
