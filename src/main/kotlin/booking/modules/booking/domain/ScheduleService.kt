@@ -15,13 +15,17 @@ import booking.modules.booking.outbound.persistence.LockMode
 import booking.modules.booking.outbound.persistence.addClosure
 import booking.modules.booking.outbound.persistence.addShift
 import booking.modules.booking.outbound.persistence.closures
+import booking.modules.booking.outbound.persistence.countClosures
+import booking.modules.booking.outbound.persistence.countShifts
+import booking.modules.booking.outbound.persistence.page
 import booking.modules.booking.outbound.persistence.putOpeningHours
-import booking.modules.booking.outbound.persistence.reading
 import booking.modules.booking.outbound.persistence.removeClosure
 import booking.modules.booking.outbound.persistence.removeShift
 import booking.modules.booking.outbound.persistence.shiftsOf
 import booking.platform.infrastructure.persistence.Db
 import za.skadush.framework.context.RequestContext
+import za.skadush.framework.models.PageResponse
+import za.skadush.framework.models.SortSpec
 import java.time.DayOfWeek
 
 /**
@@ -67,9 +71,27 @@ class ScheduleService(private val db: Db, private val lock: BranchLock, private 
             settle(ctx, advisorId)
         }
 
-    suspend fun closures(ctx: RequestContext, branchId: BranchId, window: Span): List<Closure> =
-        db.reading { closures(branchId, window) }
+    /** One page of the closures that overlap [window], oldest first. */
+    suspend fun closures(
+        ctx: RequestContext,
+        branchId: BranchId,
+        window: Span,
+        page: Int?,
+        size: Int?,
+    ): PageResponse<Closure> = db.page(
+        page, size, SortSpec.asc("period"), { closures(branchId, window, it) }, { countClosures(branchId, window) },
+    )
 
-    suspend fun shifts(ctx: RequestContext, branchId: BranchId, advisorId: AdvisorId, window: Span): List<Shift> =
-        db.reading { shiftsOf(branchId, advisorId, window) }
+    /** One page of the shifts and leave of [advisorId] that overlap [window], oldest first. */
+    suspend fun shifts(
+        ctx: RequestContext,
+        branchId: BranchId,
+        advisorId: AdvisorId,
+        window: Span,
+        page: Int?,
+        size: Int?,
+    ): PageResponse<Shift> = db.page(
+        page, size, SortSpec.asc("period"),
+        { shiftsOf(branchId, advisorId, window, it) }, { countShifts(branchId, advisorId, window) },
+    )
 }

@@ -10,20 +10,29 @@ import booking.modules.booking.outbound.persistence.appointmentType
 import booking.modules.booking.outbound.persistence.appointmentTypes
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchesWithSkill
+import booking.modules.booking.outbound.persistence.countAppointmentTypes
+import booking.modules.booking.outbound.persistence.countBranchesWithSkill
 import booking.modules.booking.outbound.persistence.loadDay
+import booking.modules.booking.outbound.persistence.page
 import booking.modules.booking.outbound.persistence.reading
 import booking.platform.infrastructure.persistence.Db
+import za.skadush.framework.models.PageResponse
+import za.skadush.framework.models.SortSpec
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
 
 /** What a customer can pick from: services, branches that offer one, and the free times of a day. */
 class AvailabilityService(private val db: Db, private val clock: Clock) {
-    /** Every appointment type, by name. */
-    suspend fun types(): List<AppointmentType> = db.reading { appointmentTypes() }
+    /** One page of the appointment types, by name. */
+    suspend fun types(page: Int?, size: Int?): PageResponse<AppointmentType> =
+        db.page(page, size, SortSpec.asc("name"), { appointmentTypes(it) }, { countAppointmentTypes() })
 
-    /** The branches with an active advisor who holds [skill], by name. */
-    suspend fun branches(skill: SkillId): List<BranchSummary> = db.reading { branchesWithSkill(skill) }
+    /** One page of the branches with an active advisor who holds [skill], by name. */
+    suspend fun branches(skill: SkillId, page: Int?, size: Int?): PageResponse<BranchSummary> =
+        db.page(
+            page, size, SortSpec.asc("name"), { branchesWithSkill(skill, it) }, { countBranchesWithSkill(skill) },
+        )
 
     /** The free start times of [typeId] at [branchId] on [day], in the branch's zone. */
     // TODO: MS - We need to discuss where it's required to lock at a whole function level vs minimal locking. when we do this, it should be done after a survey of all locking patterns

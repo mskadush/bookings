@@ -52,6 +52,7 @@ private val STRING_LITERAL = Regex("\"(\\\\.|[^\"\\\\])*\"")
 private val ROLE_WORD = Regex("(?i)role")
 private val MESSAGE_ARGUMENT = Regex("(?<![A-Za-z.])message\\s*=\\s*([^\\n]*)")
 private val PLAIN_LITERAL = Regex("^\"[^\"$\\\\]*\",?$")
+private val PAGE_PARAMETERS = setOf("window", "limit")
 private val SYSTEM_ENTRY_POINTS = setOf("OutboxMain", "BookingListener")
 
 /**
@@ -156,6 +157,12 @@ private fun uncheckedDomainModels() = main.filter { it.inLayer("domain/models") 
         .map { "${f.name}: ${it.name}" }
 }
 
+// A repository never returns an unbounded list: it takes the page window or a batch limit.
+private fun unboundedLists() = main.filter { it.inLayer("outbound/persistence") }.flatMap { f ->
+    f.functions().filter { it.returnType?.name == "List" && it.parameters.none { p -> p.name in PAGE_PARAMETERS } }
+        .map { "${f.name}: ${it.name}" }
+}
+
 private fun forSystemUses() = main.filter { "forSystem" in it.text && it.name !in SYSTEM_ENTRY_POINTS }.map { it.name }
 
 private fun eventFiles() = main.filter { it.inLayer("domain/models") }.flatMap { f ->
@@ -195,6 +202,7 @@ val boundaryRules: Map<String, () -> List<String>> = linkedMapOf(
     "naming:role-only-in-Jwt" to ::roleVocabulary,
     "errors:exception-message-is-a-unique-literal" to ::exceptionMessages,
     "models:every-domain-model-validates-itself-in-init" to ::uncheckedDomainModels,
+    "persistence:list-functions-take-a-window-or-limit" to ::unboundedLists,
     "events:one-event-class-per-file-ending-Event" to ::eventFiles,
 )
 

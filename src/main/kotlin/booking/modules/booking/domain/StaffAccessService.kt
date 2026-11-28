@@ -9,6 +9,8 @@ import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.outbound.persistence.assignmentsOf
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchOf
+import booking.modules.booking.outbound.persistence.countAssignments
+import booking.modules.booking.outbound.persistence.page
 import booking.modules.booking.outbound.persistence.permissionSetsAt
 import booking.modules.booking.outbound.persistence.permissionsOf
 import booking.modules.booking.outbound.persistence.reading
@@ -17,6 +19,8 @@ import za.skadush.framework.authz.Ask
 import za.skadush.framework.authz.Authorizer
 import za.skadush.framework.authz.HeldPermissions
 import za.skadush.framework.authz.PermissionId
+import za.skadush.framework.models.PageResponse
+import za.skadush.framework.models.SortSpec
 import java.time.Clock
 import java.time.LocalDate
 
@@ -47,13 +51,11 @@ class StaffAccessService(private val db: Db, private val clock: Clock) {
         return Staff(subject, (if (PermissionSet("manager") in sets) PermissionSet("manager") else sets.first()).name)
     }
 
-    /** The assignments of [subject] valid today, each on its branch's own date. */
-    suspend fun assignments(subject: String): List<Assignment> = db.reading {
-        assignmentsOf(subject)
-            .filter {
-                val today = LocalDate.now(clock.withZone(it.zone))
-                today >= it.validFrom && today <= it.validTo
-            }
-            .map { Assignment(it.branchId, it.permissionSet.name) }
+    /** One page of the assignments of [subject] valid today, each on its branch's own date, by branch. */
+    suspend fun assignments(subject: String, page: Int?, size: Int?): PageResponse<Assignment> {
+        val now = clock.instant()
+        return db.page(
+            page, size, SortSpec.asc("branch"), { assignmentsOf(subject, now, it) }, { countAssignments(subject, now) },
+        ).map { Assignment(it.branchId, it.permissionSet.name) }
     }
 }

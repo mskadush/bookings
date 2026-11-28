@@ -2,6 +2,7 @@ package booking.modules.booking.domain
 
 import booking.models.AdvisorId
 import booking.models.Booking
+import booking.models.BookingId
 import booking.modules.booking.domain.models.AdvisorChangedEvent
 import booking.modules.booking.domain.models.BookingCancelledEvent
 import booking.modules.booking.domain.models.BookingEvent
@@ -26,6 +27,7 @@ import java.util.UUID
 
 private const val HORIZON_DAYS = 3650L
 private const val NEARBY_STARTS = 3
+private const val RECONCILE_BATCH = 200
 
 /** Brings the future bookings of a branch back in line with its schedule. */
 class ReassignService(private val clock: Clock, private val events: BookingEventPublisher) {
@@ -49,16 +51,23 @@ class ReassignService(private val clock: Clock, private val events: BookingEvent
         val now = clock.instant()
         val branch = branchInfo(branchId)
         val days = HashMap<Pair<UUID, String>, DayData>()
-        val rows = confirmedRows(advisorId, within ?: Span(now, now.plus(Duration.ofDays(HORIZON_DAYS))), now)
-        rows.count { row ->
-            val day = days.getOrPut(row.skillId.value to "${row.day}") {
-                loadDay(branchId, row.skillId, branch, row.day)
+        val span = within ?: Span(now, now.plus(Duration.ofDays(HORIZON_DAYS)))
+        var changed = 0
+        var cursor: BookingId? = null
+        do {
+            val batch = confirmedRows(advisorId, span, cursor, RECONCILE_BATCH)
+            changed += batch.filter { it.slot.end > now }.count { row ->
+                val day = days.getOrPut(row.skillId.value to "${row.day}") {
+                    loadDay(branchId, row.skillId, branch, row.day)
+                }
+                val stillValid = day.isOpenFor(row.slot) &&
+                    row.view.advisorId in day.ignoringBookings().freeAdvisors(row.slot)
+                if (!stillValid) displace(row, day, now)
+                !stillValid
             }
-            val stillValid = day.isOpenFor(row.slot) &&
-                row.view.advisorId in day.ignoringBookings().freeAdvisors(row.slot)
-            if (!stillValid) displace(row, day, now)
-            !stillValid
-        }
+            cursor = batch.lastOrNull()?.view?.id
+        } while (batch.size == RECONCILE_BATCH)
+        changed
     }
 
     private fun BranchTx.displace(row: BookingRow, day: DayData, now: Instant) {

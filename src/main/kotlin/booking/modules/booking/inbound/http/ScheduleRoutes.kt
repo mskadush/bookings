@@ -63,16 +63,16 @@ private fun Route.scheduleReads(policies: BranchPolicies, schedule: ScheduleServ
     val manage = Access.Policy(policies.manage)
     get<ClosuresResource>(manage, "schedule-closure:list") { r ->
         val m = managed(policies, r.branch, Operations.ClosureList)
-        val closures = schedule.closures(m.ctx, m.branchId, Span(r.from, r.to))
-        call.respond(closures.paged(r.page, r.size) { it.toResponse() })
+        val closures = schedule.closures(m.ctx, m.branchId, Span(r.from, r.to), r.page, r.size)
+        call.respond(closures.map { it.toResponse() })
     }.documented<ClosuresResource>("listClosures", typeOf<PageResponse<ClosureResponse>>())
     get<AdvisorsResource>(manage, "schedule-advisor:list") { r ->
         val m = managed(policies, r.branch, Operations.AdvisorList)
-        call.respond(advisors.advisors(m.ctx, m.branchId).paged(r.page, r.size) { it.toResponse() })
+        call.respond(advisors.advisors(m.ctx, m.branchId, r.page, r.size).map { it.toResponse() })
     }.documented<AdvisorsResource>("listAdvisors", typeOf<PageResponse<AdvisorResponse>>())
     get<ShiftsResource>(manage, "schedule-shift:list") { r ->
         val m = managed(policies, r.branch, Operations.ShiftList)
-        val shifts = schedule.shifts(m.ctx, m.branchId, AdvisorId(r.advisor), Span(r.from, r.to))
-        call.respond(shifts.paged(r.page, r.size) { it.toResponse() })
+        val shifts = schedule.shifts(m.ctx, m.branchId, AdvisorId(r.advisor), Span(r.from, r.to), r.page, r.size)
+        call.respond(shifts.map { it.toResponse() })
     }.documented<ShiftsResource>("listShifts", typeOf<PageResponse<ShiftResponse>>())
 }

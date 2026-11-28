@@ -23,6 +23,7 @@ import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
@@ -31,7 +32,6 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import za.skadush.framework.models.ModulithException
-import java.time.Instant
 import java.time.LocalDate
 
 fun ResultRow.booking() = Booking(
@@ -80,22 +80,23 @@ fun BranchTx.bookingOn(customerId: CustomerId, day: LocalDate): Booking? = Booki
     .firstOrNull()?.booking()
 
 /**
- * The CONFIRMED bookings of this branch that end after [after] and overlap [within], locked in id order.
+ * One batch of at most [limit] CONFIRMED bookings of this branch that overlap [within], locked in id order, starting
+ * after the booking [afterId] (null starts at the first). The next batch starts after the last row of this one.
  *
  * Narrow to one advisor with [advisorId] (null is every advisor).
  */
-fun BranchTx.confirmedRows(advisorId: AdvisorId?, within: Span, after: Instant): List<BookingRow> {
+fun BranchTx.confirmedRows(advisorId: AdvisorId?, within: Span, afterId: BookingId?, limit: Int): List<BookingRow> {
     val anyAdvisor = if (advisorId == null) Op.TRUE else Bookings.advisorId eq advisorId.value
+    val afterCursor = if (afterId == null) Op.TRUE else Bookings.id greater afterId.value
     return BOOKING_ROWS.selectAll()
         .where {
             (Bookings.branchId eq branchId.value) and (Bookings.status eq "CONFIRMED") and anyAdvisor and
-                (Bookings.period overlaps within)
+                (Bookings.period overlaps within) and afterCursor
         }
         .orderBy(Bookings.id)
-        // TODO: MS - We need to have an explicit limit and paging for all queries returning results.
+        .limit(limit)
         .forUpdate(LOCK_BOOKING)
         .map { it.row() }
-        .filter { it.slot.end > after }
 }
 
 /** Moves a CONFIRMED row to a new status and returns it. The caller publishes the event. */

@@ -32,9 +32,11 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.exists
 import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import za.skadush.framework.models.ModulithException
+import za.skadush.framework.models.PageWindow
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
@@ -70,9 +72,13 @@ fun ReadTx.branchInfo(branchId: BranchId): BranchInfo =
             message = "Branch row to read the rules from was not found",
         )
 
-/** All appointment types by name. */
-fun ReadTx.appointmentTypes(): List<AppointmentType> =
-    AppointmentTypes.selectAll().orderBy(AppointmentTypes.name).map { it.type() }
+/** How many appointment types there are. */
+fun ReadTx.countAppointmentTypes(): Long = AppointmentTypes.selectAll().count()
+
+/** One page of the appointment types by name. */
+fun ReadTx.appointmentTypes(window: PageWindow): List<AppointmentType> =
+    AppointmentTypes.selectAll().orderBy(AppointmentTypes.name to SortOrder.ASC, AppointmentTypes.id to SortOrder.ASC)
+        .window(window).map { it.type() }
 
 /** The appointment type, or 422. Runs inside a transaction. */
 fun ReadTx.appointmentType(id: AppointmentTypeId): AppointmentType =
@@ -139,8 +145,7 @@ fun ReadTx.loadDay(branchId: BranchId, skillId: SkillId, branch: BranchInfo, day
     return DayData(branch.zone, day, branch.rules, hours, closures, advisors)
 }
 
-// Branches with at least one active advisor who holds the skill; the route pages them.
-fun ReadTx.branchesWithSkill(skillId: SkillId): List<BranchSummary> {
+private fun withSkill(skillId: SkillId): Query {
     val staffed = Advisors.join(AdvisorSkills, JoinType.INNER, Advisors.id, AdvisorSkills.advisorId)
         .select(Advisors.id)
         .where {
@@ -148,6 +153,13 @@ fun ReadTx.branchesWithSkill(skillId: SkillId): List<BranchSummary> {
                 (AdvisorSkills.skillId eq skillId.value)
         }
     return Branches.selectAll().where { exists(staffed) }
-        .orderBy(Branches.name to SortOrder.ASC, Branches.id to SortOrder.ASC)
-        .map { BranchSummary(BranchId(it[Branches.id]), it[Branches.name]) }
 }
+
+/** How many branches have an active advisor who holds the skill. */
+fun ReadTx.countBranchesWithSkill(skillId: SkillId): Long = withSkill(skillId).count()
+
+/** One page of the branches with at least one active advisor who holds the skill, by name. */
+fun ReadTx.branchesWithSkill(skillId: SkillId, window: PageWindow): List<BranchSummary> = withSkill(skillId)
+    .orderBy(Branches.name to SortOrder.ASC, Branches.id to SortOrder.ASC)
+    .window(window)
+    .map { BranchSummary(BranchId(it[Branches.id]), it[Branches.name]) }

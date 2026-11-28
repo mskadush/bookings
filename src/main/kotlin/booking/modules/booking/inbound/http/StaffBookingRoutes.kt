@@ -67,7 +67,7 @@ fun Route.staffBookingRoutes(
     get<CalendarResource>(Access.Policy(policies.view), "staff-calendar:read") { r ->
         val branchId = BranchId(r.branch)
         policies.view.check(requestContext(), branchId, Operations.StaffCalendarRead)
-        call.respond(calendar.day(branchId, r.day).paged(r.page, r.size) { it.toResponse() })
+        call.respond(calendar.day(branchId, r.day, r.page, r.size).map { it.toResponse() })
     }.documented<CalendarResource>("getCalendar", typeOf<PageResponse<BookingResponse>>())
     sse<EventsResource>(Access.Policy(policies.view), "staff-events:stream") { r ->
         val branchId = BranchId(r.branch)

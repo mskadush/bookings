@@ -20,10 +20,10 @@ import kotlin.reflect.typeOf
 /** Picker routes: services, branches by skill, free times of a day. */
 fun Route.pickerRoutes(availability: AvailabilityService) {
     get<TypesResource>(customers, "type:list") { r ->
-        call.respond(availability.types().paged(r.page, r.size) { it.toResponse() })
+        call.respond(availability.types(r.page, r.size).map { it.toResponse() })
     }.documented<TypesResource>("listTypes", typeOf<PageResponse<AppointmentTypeResponse>>())
     get<BranchesResource>(customers, "branch:list") { r ->
-        call.respond(availability.branches(SkillId(r.skill)).paged(r.page, r.size) { it.toResponse() })
+        call.respond(availability.branches(SkillId(r.skill), r.page, r.size).map { it.toResponse() })
     }.documented<BranchesResource>("listBranches", typeOf<PageResponse<BranchSummaryResponse>>())
     get<FreeTimesResource>(customers, "branch:free") { r ->
         val free = availability.freeTimes(BranchId(r.branch), AppointmentTypeId(r.type), r.day)

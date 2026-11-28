@@ -18,11 +18,13 @@ import io.ktor.http.HttpStatusCode
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.upsert
 import za.skadush.framework.models.ModulithException
+import za.skadush.framework.models.PageWindow
 import java.time.DayOfWeek
 
 /** Sets one weekday's hours. Every write here needs the exclusive branch lock. */
@@ -89,17 +91,22 @@ fun BranchTx.removeShift(advisorId: AdvisorId, shiftId: ShiftId) {
     }
 }
 
-/** The closures of a branch that overlap [window], oldest first. */
-fun ReadTx.closures(branchId: BranchId, window: Span): List<Closure> = Closures.selectAll()
-    .where { (Closures.branchId eq branchId.value) and (Closures.period overlaps window) }
+private fun closuresIn(branchId: BranchId, span: Span) =
+    Closures.selectAll().where { (Closures.branchId eq branchId.value) and (Closures.period overlaps span) }
+
+/** How many closures of the branch overlap [span]. */
+fun ReadTx.countClosures(branchId: BranchId, span: Span): Long = closuresIn(branchId, span).count()
+
+/** One page of the closures of a branch that overlap [span], oldest first. */
+fun ReadTx.closures(branchId: BranchId, span: Span, window: PageWindow): List<Closure> = closuresIn(branchId, span)
     .orderBy(Closures.period to SortOrder.ASC, Closures.id to SortOrder.ASC)
+    .window(window)
     .map {
-        val span = it[Closures.period]
-        Closure(ClosureId(it[Closures.id]), "${span.start}", "${span.end}", it[Closures.reason])
+        val period = it[Closures.period]
+        Closure(ClosureId(it[Closures.id]), "${period.start}", "${period.end}", it[Closures.reason])
     }
 
-/** The shifts and leave of one advisor of the branch that overlap [window]. */
-fun ReadTx.shiftsOf(branchId: BranchId, advisorId: AdvisorId, window: Span): List<Shift> {
+private fun ReadTx.shiftsIn(branchId: BranchId, advisorId: AdvisorId, span: Span): Query {
     val here = (Advisors.id eq advisorId.value) and (Advisors.branchId eq branchId.value)
     if (Advisors.selectAll().where { here }.empty()) {
         throw ModulithException(
@@ -110,10 +117,20 @@ fun ReadTx.shiftsOf(branchId: BranchId, advisorId: AdvisorId, window: Span): Lis
         )
     }
     return AdvisorShifts.selectAll()
-        .where { (AdvisorShifts.advisorId eq advisorId.value) and (AdvisorShifts.period overlaps window) }
+        .where { (AdvisorShifts.advisorId eq advisorId.value) and (AdvisorShifts.period overlaps span) }
+}
+
+/** How many shifts and leave of the advisor overlap [span]; 409 `advisor_not_found` if the advisor is not here. */
+fun ReadTx.countShifts(branchId: BranchId, advisorId: AdvisorId, span: Span): Long =
+    shiftsIn(branchId, advisorId, span).count()
+
+/** One page of the shifts and leave of one advisor of the branch that overlap [span]. */
+fun ReadTx.shiftsOf(branchId: BranchId, advisorId: AdvisorId, span: Span, window: PageWindow): List<Shift> =
+    shiftsIn(branchId, advisorId, span)
         .orderBy(AdvisorShifts.period to SortOrder.ASC, AdvisorShifts.id to SortOrder.ASC)
+        .window(window)
         .map {
-            val span = it[AdvisorShifts.period]
-            Shift(ShiftId(it[AdvisorShifts.id]), it[AdvisorShifts.kind], "${span.start}", "${span.end}")
+            val period = it[AdvisorShifts.period]
+            Shift(ShiftId(it[AdvisorShifts.id]), it[AdvisorShifts.kind], "${period.start}", "${period.end}")
         }
 }

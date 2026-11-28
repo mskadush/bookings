@@ -14,6 +14,6 @@ import kotlin.reflect.typeOf
 /** `GET /staff/me`: the caller's assignments valid today, so the staff app never reads them from the token. */
 fun Route.staffMeRoute(access: StaffAccessService) {
     get<StaffMeResource>(staffOnly, "staff:me") { r ->
-        call.respond(access.assignments(requestContext().userId).paged(r.page, r.size) { it.toResponse() })
+        call.respond(access.assignments(requestContext().userId, r.page, r.size).map { it.toResponse() })
     }.documented<StaffMeResource>("getStaffMe", typeOf<PageResponse<AssignmentResponse>>())
 }

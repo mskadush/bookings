@@ -8,12 +8,15 @@ import booking.modules.booking.outbound.persistence.BranchLock
 import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.LockMode
 import booking.modules.booking.outbound.persistence.advisorsOf
+import booking.modules.booking.outbound.persistence.countAdvisors
 import booking.modules.booking.outbound.persistence.grantSkill
-import booking.modules.booking.outbound.persistence.reading
+import booking.modules.booking.outbound.persistence.page
 import booking.modules.booking.outbound.persistence.revokeSkill
 import booking.modules.booking.outbound.persistence.setActive
 import booking.platform.infrastructure.persistence.Db
 import za.skadush.framework.context.RequestContext
+import za.skadush.framework.models.PageResponse
+import za.skadush.framework.models.SortSpec
 
 /**
  * Manager changes to a branch's advisors: skills and the on/off switch. Each write runs under the exclusive
@@ -43,6 +46,7 @@ class AdvisorService(private val db: Db, private val lock: BranchLock, private v
             reassign.reconcile(ctx, this, advisorId)
         }
 
-    suspend fun advisors(ctx: RequestContext, branchId: BranchId): List<Advisor> =
-        db.reading { advisorsOf(branchId) }
+    /** One page of the branch's advisors with their skills, by id. */
+    suspend fun advisors(ctx: RequestContext, branchId: BranchId, page: Int?, size: Int?): PageResponse<Advisor> =
+        db.page(page, size, SortSpec.asc("id"), { advisorsOf(branchId, it) }, { countAdvisors(branchId) })
 }

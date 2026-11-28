@@ -16,6 +16,7 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import za.skadush.framework.models.ModulithException
+import za.skadush.framework.models.PageWindow
 
 /** Gives an advisor of this branch a skill. Repeating it is fine. */
 fun BranchTx.grantSkill(advisorId: AdvisorId, skillId: SkillId) {
@@ -57,9 +58,14 @@ fun BranchTx.advisorHere(advisorId: AdvisorId) {
     }
 }
 
-/** The advisors of a branch with their skills. */
-fun ReadTx.advisorsOf(branchId: BranchId): List<Advisor> {
-    val advisors = Advisors.selectAll().where { Advisors.branchId eq branchId.value }.orderBy(Advisors.id).toList()
+/** How many advisors the branch has. */
+fun ReadTx.countAdvisors(branchId: BranchId): Long =
+    Advisors.selectAll().where { Advisors.branchId eq branchId.value }.count()
+
+/** One page of the advisors of a branch with their skills. */
+fun ReadTx.advisorsOf(branchId: BranchId, window: PageWindow): List<Advisor> {
+    val advisors = Advisors.selectAll().where { Advisors.branchId eq branchId.value }.orderBy(Advisors.id)
+        .window(window).toList()
     val skills = AdvisorSkills.selectAll()
         .where { AdvisorSkills.advisorId inList advisors.map { it[Advisors.id] } }
         .orderBy(AdvisorSkills.skillId)
