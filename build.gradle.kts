@@ -22,6 +22,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("org.postgresql:postgresql:42.7.11")
     implementation("com.zaxxer:HikariCP:7.1.0")
+    implementation("org.flywaydb:flyway-core:13.12.2")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql:13.12.2")
     implementation("org.jetbrains.exposed:exposed-core:1.6.1")
     implementation("org.jetbrains.exposed:exposed-jdbc:1.6.1")
     // The kernel library. Mongo is excluded: Tier 1 is Postgres only, and nothing here touches the mongo package.
