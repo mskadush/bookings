@@ -179,7 +179,7 @@ private fun unboundedLists() = main.filter { it.inLayer("outbound/persistence") 
 // The authorizer is asked at the entry of every public service function, or of the helper that wraps it.
 private fun functionsWithoutAuthorizer() = main.filter { it.inLayer("domain") && it.name in AUTHORIZED_SERVICES }
     .flatMap { f ->
-        f.functions().filter { it.isPublicOrDefault }
+        f.functions().filter { it.hasPublicOrDefaultModifier }
             .filterNot { fn -> ASKS_AUTHORIZER.any { it in fn.text } }.map { "${f.name}: ${it.name}" }
     }
 
