@@ -40,7 +40,7 @@ private val algorithm = Algorithm.HMAC256("test-secret")
 private fun auth(issuer: String): AuthSetup = { verifier(JWT.require(algorithm).withIssuer(issuer).build()) }
 
 /**
- * The one session: boots Stove (Postgres 17, the SendGrid WireMock, the app) before the first suite and stops it
+ * The one session: boots Stove (Postgres 18, the SendGrid WireMock, the app) before the first suite and stops it
  * after the last. A class, not an object: TestBalloon's compiler plugin constructs it.
  */
 class StoveTestSession :
@@ -74,7 +74,7 @@ private suspend fun stove() {
                     databaseName = DATABASE,
                     username = DATABASE,
                     password = DATABASE,
-                    container = PostgresqlContainerOptions(image = "postgres", tag = "17"),
+                    container = PostgresqlContainerOptions(image = "postgres", tag = "18"),
                     configureExposedConfiguration = { cfg ->
                         StoveEnv.jdbcBase =
                             "jdbc:postgresql://${cfg.host}:${cfg.port}/$DATABASE?user=$DATABASE&password=$DATABASE"

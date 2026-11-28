@@ -109,6 +109,8 @@ CREATE TABLE outbox (
     payload jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     sent_at timestamptz,
+    attempts int NOT NULL DEFAULT 0,
+    next_attempt_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (booking_id, event, version)
 );
 CREATE INDEX outbox_unsent ON outbox (id) WHERE sent_at IS NULL;
@@ -121,3 +123,29 @@ CREATE TABLE audit (
     at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX audit_booking ON audit (booking_id);
+
+-- The authorizer catalogue: permissions, the operations that need them, and what each staff role holds.
+-- staff_assignment stays the membership source (who holds which role where, and when).
+-- Rows are written by append-only seed blocks recorded in authz_seed_ledger, never by this migration.
+CREATE TABLE authz_permission (
+    id text PRIMARY KEY,
+    error_code text NOT NULL,
+    description text NOT NULL
+);
+
+CREATE TABLE authz_operation (
+    id text PRIMARY KEY,
+    permission_id text REFERENCES authz_permission,
+    description text NOT NULL
+);
+
+CREATE TABLE authz_role_grant (
+    role text NOT NULL CHECK (role IN ('staff', 'manager')),
+    permission_id text NOT NULL REFERENCES authz_permission,
+    PRIMARY KEY (role, permission_id)
+);
+
+CREATE TABLE authz_seed_ledger (
+    migration_id text PRIMARY KEY,
+    applied_at timestamptz NOT NULL DEFAULT now()
+);

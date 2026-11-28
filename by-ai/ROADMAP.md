@@ -6,6 +6,7 @@
 
 - [001-tier-1](plans/001-tier-1.md) · status: backlog · stage: 0 · step: wi-w1-ktor-scaffold · updated: 2026-11-26 · note: Tier 1 core of the branch booking system (domain, confirm, outbox, SSE, auth, Compose, oha)
 - 005-pii-retention-cleanup · status: backlog · stage: 0 · step: not started, no plan file yet · updated: 2026-11-27 · note: later cleanup of personal data retention: customer.email, outbox payload, audit.who (decided in plan 004 Q8)
+- 006-authz-permission-keys-at-volume · status: backlog · stage: 0 · step: not started, no plan file yet · updated: 2026-11-28 · note: authz tables use text natural keys (`booking:confirm`) copied into operation and grant rows; wide keys and indexes, no ON UPDATE CASCADE and no format CHECK do not scale to many or tenant-defined permissions; use surrogate keys or a CHECK plus cascade
 
 ## Blocked
 

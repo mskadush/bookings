@@ -35,7 +35,7 @@ flowchart LR
 | Docker socket | | Traefik mounts `${DOCKER_SOCK}` (default `/var/run/docker.sock`; `.env` sets rootless `/run/user/1000/docker.sock`). All published ports bind `127.0.0.1` |
 | API | `api1`, `api2` | `booking.MainKt`; builds the `CompositionRoot`, migrates at start (advisory lock `Migrate.kt:48`), serves on 8080 |
 | Outbox worker | `outbox1`, `outbox2` | `booking.OutboxMainKt` (`OutboxMain.kt`): `CompositionRoot(AppConfig.load()).booking.listener.run()`; same image and the same env as the API (so `SENDGRID_API_KEY` is required for both), `command:` picks the main class |
-| Postgres | `pg1`, `pg2` | `spilo-17`, `synchronous_mode: true`, `synchronous_mode_strict: false`; `db-init` creates database `booking` |
+| Postgres | `pg1`, `pg2` | `spilo-18` (PostgreSQL 18), `synchronous_mode: true`, `synchronous_mode_strict: false`; `db-init` creates database `booking` |
 | DCS | `etcd1..3` | 3-node etcd for Patroni |
 | Web | `web-customer-1/2`, `web-staff-1/2` | Static Vue builds served by nginx (`Dockerfile.web`) |
 | IdP | `mock-idp` | Two issuers, `customer` and `staff` ([auth.md](auth.md)) |
@@ -121,7 +121,7 @@ objects in `outbound/persistence/models/*Tables.kt`. Raw SQL stays only where th
 
 | Raw SQL | Where | Why |
 |---|---|---|
-| Migrations | `Migrate.kt`, `db/migration/*.sql` (five, the last is `V20261127100000__authorizer.sql`) | Schema, seed, advisory lock and `schema_migration` bookkeeping run as plain statements |
+| Migrations | `Migrate.kt`, `db/migration/*.sql` (two: `V20261126100000__core.sql` holds the whole schema, `V20261126100100__seed.sql` the data) | Schema, seed, advisory lock and `schema_migration` bookkeeping run as plain statements |
 | `EXCLUDE USING gist` constraint | `V20261126100000__core.sql` | The DSL cannot declare it; the code only reacts to SQLSTATE 23P01 |
 | LISTEN connection | `BranchNotificationSource.kt:68` | A dedicated JDBC connection outside the pool; `LISTEN`, `pg_is_in_recovery` and `getNotifications` are driver calls |
 | `pg_notify` | `BookingEventPublisher.kt:25` | NOTIFY has no DSL form; called with channel and payload as parameters |
@@ -160,6 +160,14 @@ Tokens live in browser `sessionStorage`. No cache.
 
 The server picks the advisor: on 23P01 it rolls back to a savepoint and tries the next free advisor
 (`BookingRepository.kt:109`, `SlotResults.kt:8`, used by `BookingConfirmService.kt:52` and `BookingChangeService.kt:70`).
+
+### Known limitation: permission keys
+
+The authorizer tables use text natural keys (`authz_permission.id` such as `booking:confirm`), and `authz_operation` and
+`authz_role_grant` copy that text. That is fine for a few dozen code-declared rows. It does not scale to a large or
+user-defined volume of permissions: the keys and their indexes are wide, a rename cannot cascade (the foreign keys have no
+`ON UPDATE CASCADE`), and nothing checks the key format. Backlog row `006-authz-permission-keys-at-volume` covers it
+(surrogate keys, or a format `CHECK` plus cascade); revisit if permissions become tenant-defined or numerous.
 
 ### Lock order
 

@@ -31,7 +31,7 @@ dependencies {
     testImplementation("de.infix.testBalloon:testBalloon-framework-core:1.1.0")
     testImplementation("io.kotest:kotest-assertions-core-jvm:6.2.4")
     testImplementation("com.lemonappdev:konsist:0.17.3")
-    // Stove owns the Postgres 17 container, the WireMock standing in for SendGrid, and the app under test.
+    // Stove owns the Postgres 18 container, the WireMock standing in for SendGrid, and the app under test.
     testImplementation("com.trendyol:stove-ktor:0.26.0")
     testImplementation("com.trendyol:stove-http:0.26.0")
     testImplementation("com.trendyol:stove-wiremock:0.26.0")
