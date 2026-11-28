@@ -27,7 +27,9 @@ class BookingWiring(private val platform: PlatformWiring) {
     private val clock get() = platform.clock
 
     /** The authorizer seed blocks, read from `authz-seed.conf`. */
-    private val seeds by lazy { ConfigLoader(SeedFile.serializer(), "authz-seed").load(overlay = null).value }
+    private val seeds by lazy {
+        ConfigLoader(SeedFile.serializer(), "authz-seed").load(overlay = null, env = emptyMap()).value
+    }
 
     /** Seeds the authorizer catalogue and checks every operation has a row. */
     val authorizerBoot by lazy { AuthorizerBoot(db, seeds) }
