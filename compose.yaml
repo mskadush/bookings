@@ -54,6 +54,8 @@ services:
       - --metrics.prometheus=true
       - --metrics.prometheus.entrypoint=metrics
       - --ping=true
+      - --serversTransport.forwardingTimeouts.dialTimeout=1s
+      - --serversTransport.forwardingTimeouts.responseHeaderTimeout=8s
     ports: ["127.0.0.1:8000:80"]
     volumes: ["${DOCKER_SOCK:?DOCKER_SOCK is required (.env)}:/var/run/docker.sock:ro"]
     healthcheck: { test: ["CMD", "traefik", "healthcheck", "--ping"], interval: 5s, timeout: 3s, retries: 5 }
@@ -153,13 +155,14 @@ services:
       traefik.enable: "true"
       traefik.http.routers.api.rule: Host(`api.localhost`)
       traefik.http.routers.api.entrypoints: web
-      traefik.http.routers.api.middlewares: cors
+      traefik.http.routers.api.middlewares: retry,cors
+      traefik.http.middlewares.retry.retry.attempts: "2"
       traefik.http.middlewares.cors.headers.accesscontrolalloworiginlist: "http://customer.localhost:8000,http://staff.localhost:8000"
       traefik.http.middlewares.cors.headers.accesscontrolallowheaders: Authorization,Content-Type
       traefik.http.middlewares.cors.headers.accesscontrolallowmethods: GET,POST,PUT,DELETE,PATCH,OPTIONS
       traefik.http.services.api.loadbalancer.server.port: "8080"
       traefik.http.services.api.loadbalancer.healthcheck.path: /healthz
-      traefik.http.services.api.loadbalancer.healthcheck.interval: 2s
+      traefik.http.services.api.loadbalancer.healthcheck.interval: 1s
       traefik.http.services.api.loadbalancer.healthcheck.timeout: 1s
     healthcheck: { test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.0\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"], interval: 5s, timeout: 3s, retries: 10, start_period: 30s }
     depends_on: { db-init: { condition: service_completed_successfully }, mock-idp: { condition: service_started } }
@@ -173,13 +176,14 @@ services:
       traefik.enable: "true"
       traefik.http.routers.api.rule: Host(`api.localhost`)
       traefik.http.routers.api.entrypoints: web
-      traefik.http.routers.api.middlewares: cors
+      traefik.http.routers.api.middlewares: retry,cors
+      traefik.http.middlewares.retry.retry.attempts: "2"
       traefik.http.middlewares.cors.headers.accesscontrolalloworiginlist: "http://customer.localhost:8000,http://staff.localhost:8000"
       traefik.http.middlewares.cors.headers.accesscontrolallowheaders: Authorization,Content-Type
       traefik.http.middlewares.cors.headers.accesscontrolallowmethods: GET,POST,PUT,DELETE,PATCH,OPTIONS
       traefik.http.services.api.loadbalancer.server.port: "8080"
       traefik.http.services.api.loadbalancer.healthcheck.path: /healthz
-      traefik.http.services.api.loadbalancer.healthcheck.interval: 2s
+      traefik.http.services.api.loadbalancer.healthcheck.interval: 1s
       traefik.http.services.api.loadbalancer.healthcheck.timeout: 1s
     healthcheck: { test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.0\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"], interval: 5s, timeout: 3s, retries: 10, start_period: 30s }
     depends_on: { db-init: { condition: service_completed_successfully }, mock-idp: { condition: service_started } }

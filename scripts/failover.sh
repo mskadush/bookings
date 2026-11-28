@@ -54,11 +54,13 @@ for _ in $(seq 60); do sql "select 1" >/dev/null 2>&1 && break; sleep 2; done
 ok=$(grep -c '|201$' "$WORK/log" || true)
 echo "201s: $ok of $N; status mix: $(cut -d'|' -f6 "$WORK/log" | sort | uniq -c | tr '\n' ' ')"
 # a 500 for a booking that did commit (a commit cut off at socketTimeout) is fine: only the 201s are checked below
-[ "${report_rc:-0}" -eq 0 ] || fail "$(grep '^FAIL' "$WORK/report")"
 vals=$(grep '|201$' "$WORK/log" | awk -F'|' '{printf "%s('"'"'%s'"'"','"'"'%s'"'"')", (NR>1?",":""), $3, $5}')
 [ -n "$vals" ] || fail "no 201 seen"
 missing=$(sql "select count(*) from (values $vals) v(sub,ts) where not exists
   (select 1 from booking b join customer c on c.id=b.customer_id
    where c.external_subject=v.sub and lower(b.period)=v.ts::timestamptz and b.status<>'CANCELLED')")
-[ "$missing" -eq 0 ] || fail "$missing confirmed bookings missing after failover"
+# both checks run before the verdict, so a FAIL on the report still shows whether a booking was lost
+[ "$missing" -eq 0 ] || echo "FAIL $missing confirmed bookings missing after failover"
+[ "${report_rc:-0}" -eq 0 ] && report_ok=1 || { report_ok=0; grep '^FAIL' "$WORK/report"; }
+[ "$missing" -eq 0 ] && [ "$report_ok" -eq 1 ] || fail "failover: $missing bookings missing; report $([ "$report_ok" -eq 1 ] && echo ok || echo FAILED)"
 pass "failover: all $ok confirmed bookings present; $(tail -1 "$WORK/report")"

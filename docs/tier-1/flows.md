@@ -142,6 +142,11 @@ sequenceDiagram
   to []"), and one cut off at 5 s answers 500 `database_unavailable`. A commit cut off this way may still be durable, so
   the client can see a 500 for a booking that exists. That is not a lost booking: the lost-booking check covers only
   the 201s. A client retry of confirm is safe (replay). The SSE and outbox loops reconnect on their own.
+- Edge (Traefik, `compose.yaml`): forwarding dial timeout 1 s and response-header timeout 8 s (above the app's worst
+  case of `socketTimeout` 5 s, below the 10 s client limit); the api service health check `/healthz` every 1 s takes a
+  dead api out of the pool; a `retry` middleware (2 attempts) sends a request whose dial to a vanished api failed to the
+  other one. Traefik v3.3.5 (`pkg/middlewares/retry/retry.go`) turns retry off for a request as soon as its headers or
+  body are written to a backend (`WroteHeaders`, `WroteRequest`), so a confirm that reached an app is never replayed.
 - `scripts/failover.sh` kills `api1`, then a Patroni node (`KILL_ROLE=leader|replica`, or `KILL_NODE=pg1|pg2`), under ~5
   confirms/s with a 10 s client timeout. It reports from end times (seconds from the kill to the first 201 completing
   after it, the longest request, counts of `database_unavailable` 500s, other 5xx and timeouts) and passes only if no
