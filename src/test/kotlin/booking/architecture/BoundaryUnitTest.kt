@@ -56,7 +56,7 @@ private val AUTHORIZED_SERVICES =
         "ScheduleService", "AdvisorService", "CalendarService", "BranchEventsService", "BookingChangeService",
         "AvailabilityService", "BookingConfirmService",
     )
-private val ASKS_AUTHORIZER = listOf("access.ensure(", "inBranchOf(", "cancelAs(", "change(ctx")
+private val ASKS_AUTHORIZER = listOf("access.ensure(", "inBranchOf(", "change(ctx")
 private val STRING_LITERAL = Regex("\"(\\\\.|[^\"\\\\])*\"")
 private val ROLE_WORD = Regex("(?i)role")
 private val MESSAGE_ARGUMENT = Regex("(?<![A-Za-z.])message\\s*=\\s*([^\\n]*)")

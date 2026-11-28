@@ -20,7 +20,7 @@ CREATE TABLE opening_hours (
     open_time time NOT NULL,
     close_time time NOT NULL,
     PRIMARY KEY (branch_id, day_of_week),
-    CHECK (close_time > open_time) -- MS - Can we get custom messages returned from the database on conflict?
+    CHECK (close_time > open_time)
 );
 
 CREATE TABLE closure (

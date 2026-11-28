@@ -2,6 +2,7 @@ package booking.modules.booking.domain
 
 import booking.models.Booking
 import booking.models.BookingId
+import booking.models.BranchId
 import booking.modules.booking.domain.models.BookingCancelledEvent
 import booking.modules.booking.domain.models.BookingOperation
 import booking.modules.booking.domain.models.BookingFinishedEvent
@@ -41,15 +42,24 @@ class BookingChangeService(
     private val access: StaffAccessService,
 ) {
     /** The customer cancels their own booking. The time frees at once. */
-    suspend fun cancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
-        cancelAs(ctx, id, version, Operations.BookingCancel)
+    suspend fun cancel(ctx: RequestContext, id: BookingId, version: Int): Booking {
+        val branchId = db.reading { branchOf(id) }
+        access.ensure(ctx, Operations.BookingCancel, branchId)
+
+        return cancelIn(ctx, id, version, branchId)
+    }
 
     /** Staff cancel a booking of a branch they hold the permission on. */
-    suspend fun staffCancel(ctx: RequestContext, id: BookingId, version: Int): Booking =
-        cancelAs(ctx, id, version, Operations.StaffBookingCancel)
+    suspend fun staffCancel(ctx: RequestContext, id: BookingId, version: Int): Booking {
+        val branchId = db.reading { branchOf(id) }
+        access.ensure(ctx, Operations.StaffBookingCancel, branchId)
 
-    private suspend fun cancelAs(ctx: RequestContext, id: BookingId, version: Int, op: BookingOperation): Booking =
-        inBranchOf(ctx, id, op) {
+        return cancelIn(ctx, id, version, branchId)
+    }
+
+    // The caller was already checked on this branch, so only the lock is taken here.
+    private suspend fun cancelIn(ctx: RequestContext, id: BookingId, version: Int, branchId: BranchId): Booking =
+        lock.run(branchId, LockMode.SHARED) {
             val cancelled = setStatus(lockRow(id, version, ctx), "CANCELLED")
             events.publish(this, BookingCancelledEvent(cancelled.id, cancelled.version, ctx.who()))
             cancelled
