@@ -93,4 +93,5 @@ Every booking change builds one event class (`BookingConfirmedEvent`, `BookingCa
   and `DatabaseWithoutStandby` fires). In-flight requests fail with 5xx; a client retry of confirm is safe (replay).
   The SSE and outbox loops reconnect on their own.
 - `scripts/failover.sh` kills `api1`, then the Patroni leader, under ~5 confirms/s, and checks that every 201 seen is in the
-  database and that no error preceded the first kill.
+  database and that no error preceded the first kill. `KILL_NODE=pg1|pg2` kills that node instead of the current leader and
+  writes the kill time, the first 201 after it and the Patroni "promoted" lines to the run's work directory.
