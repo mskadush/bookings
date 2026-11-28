@@ -3,7 +3,7 @@ import { token } from './auth'
 
 export type Type = { id: string; name: string; durationMinutes: number; skillId: string }
 export type Branch = { id: string; name: string }
-export type Free = { timeZone: string; starts: string[] }
+export type Free = { starts: string[] }
 export type Booking = { id: string; branchId: string; start: string; end: string; status: string; version: number }
 export type Confirmed = { booking: Booking } | { code: string; nearby: string[] }
 
@@ -22,8 +22,9 @@ const ALL = 'size=200'
 
 export const types = () => get<Page<Type>>(`/types?${ALL}`).then((p) => p.items)
 export const branches = (skill: string) => get<Page<Branch>>(`/branches?skill=${skill}&${ALL}`).then((p) => p.items)
-export const free = (branch: string, type: string, day: string) =>
-  get<Free>(`/branches/${branch}/free?type=${type}&day=${day}`)
+/** Free starts between two instants; the caller passes the bounds of the user's local day. */
+export const free = (branch: string, type: string, from: Date, to: Date) =>
+  get<Free>(`/branches/${branch}/free?type=${type}&from=${from.toISOString()}&to=${to.toISOString()}`)
 
 /** One confirm. A network failure is retried once with the same body: the server answers a replay with the same booking. */
 export async function confirm(branchId: string, typeId: string, start: string): Promise<Confirmed> {

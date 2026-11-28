@@ -11,7 +11,6 @@ class Booking(
     val typeId: AppointmentTypeId,
     val start: String,
     val end: String,
-    val localDate: String,
     val status: String,
     val version: Int,
 )

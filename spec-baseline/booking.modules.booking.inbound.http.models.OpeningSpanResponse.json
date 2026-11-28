@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "spec": "booking.modules.booking.inbound.http.models.ClosureResponse",
-  "source": "booking.models.Closure",
+  "spec": "booking.modules.booking.inbound.http.models.OpeningSpanResponse",
+  "source": "booking.models.OpeningSpan",
   "version": "1.0.0",
   "annotations": [
     {
@@ -11,12 +11,6 @@
   ],
   "fields": [
     {
-      "name": "id",
-      "type": "booking.models.ClosureId",
-      "nullable": false,
-      "annotations": []
-    },
-    {
       "name": "from",
       "type": "kotlin.String",
       "nullable": false,
@@ -24,12 +18,6 @@
     },
     {
       "name": "to",
-      "type": "kotlin.String",
-      "nullable": false,
-      "annotations": []
-    },
-    {
-      "name": "reason",
       "type": "kotlin.String",
       "nullable": false,
       "annotations": []

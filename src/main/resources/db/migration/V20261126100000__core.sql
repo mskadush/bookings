@@ -15,22 +15,12 @@ CREATE TABLE branch (
 );
 
 CREATE TABLE opening_hours (
-    branch_id uuid NOT NULL REFERENCES branch,
-    day_of_week smallint NOT NULL CHECK (day_of_week BETWEEN 1 AND 7),
-    open_time time NOT NULL,
-    close_time time NOT NULL,
-    PRIMARY KEY (branch_id, day_of_week),
-    CHECK (close_time > open_time)
-);
-
-CREATE TABLE closure (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     branch_id uuid NOT NULL REFERENCES branch,
     period tstzrange NOT NULL
         CHECK (NOT isempty(period) AND NOT lower_inf(period) AND NOT upper_inf(period)),
-    reason text NOT NULL DEFAULT ''
+    CONSTRAINT opening_hours_no_overlap EXCLUDE USING gist (branch_id WITH =, period WITH &&)
 );
-CREATE INDEX closure_branch ON closure USING gist (branch_id, period);
 
 CREATE TABLE skill (
     id uuid PRIMARY KEY DEFAULT uuidv7(),

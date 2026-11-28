@@ -3,12 +3,10 @@ package booking
 import booking.models.AdvisorId
 import booking.modules.booking.domain.freeStarts
 import booking.modules.booking.domain.models.AdvisorDay
-import booking.modules.booking.domain.models.DayData
-import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.Rules
 import booking.modules.booking.domain.models.Span
+import booking.modules.booking.domain.models.WindowData
 import booking.modules.booking.domain.nearest
-import booking.modules.booking.domain.openSpan
 import booking.modules.booking.domain.requireBookable
 import booking.platform.infrastructure.config.AppConfig
 import booking.platform.infrastructure.config.DbConfig
@@ -21,13 +19,12 @@ import de.infix.testBalloon.framework.core.testSuite
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 import za.skadush.framework.models.ModulithException
 
 // The error code of the first rule the slot breaks, or null when it is bookable.
-private fun DayData.rejection(slot: Span, now: Instant): String? =
+private fun WindowData.rejection(slot: Span, now: Instant): String? =
     try {
         requireBookable(slot, now)
         null
@@ -54,18 +51,15 @@ private fun advisor(
     booked: List<Span> = emptyList(),
 ) = AdvisorDay(id, listOf(shift), leave, booked)
 
-private fun day(
+private fun window(
     vararg advisors: AdvisorDay,
-    closures: List<Span> = emptyList(),
+    openings: List<Span> = listOf(span(t(9), t(17))),
     rules: Rules = Rules(30, HOUR),
-    zone: ZoneId = LONDON,
-    date: LocalDate = WINTER,
-    hours: Hours = Hours(LocalTime.of(9, 0), LocalTime.of(17, 0)),
-) = DayData(zone, date, rules, hours, closures, advisors.toList())
+) = WindowData(rules, openings, advisors.toList())
 
 private class FreeTimesCases {
     fun `an empty day has a start every 30 minutes until the duration still fits`() {
-        val d = day(advisor())
+        val d = window(advisor())
         assertEquals(16, d.freeStarts(HALF_HOUR, EARLY).size)
         assertEquals(t(16, 30), d.freeStarts(HALF_HOUR, EARLY).last())
         assertEquals(15, d.freeStarts(HOUR, EARLY).size)
@@ -73,7 +67,7 @@ private class FreeTimesCases {
     }
 
     fun `ranges are half open`() {
-        val d = day(advisor(booked = listOf(span(t(10), t(11)))))
+        val d = window(advisor(booked = listOf(span(t(10), t(11)))))
         val half = d.freeStarts(HALF_HOUR, EARLY)
         assertTrue(t(9, 30) in half && t(11) in half)
         assertFalse(t(10) in half || t(10, 30) in half)
@@ -84,58 +78,73 @@ private class FreeTimesCases {
 
     fun `a start is free if any advisor is free`() {
         val busy = advisor(ONE, booked = listOf(span(t(10), t(11))))
-        assertTrue(t(10) in day(busy, advisor(TWO)).freeStarts(HOUR, EARLY))
-        assertFalse(t(10) in day(busy, advisor(TWO, booked = listOf(span(t(10), t(10, 30))))).freeStarts(HOUR, EARLY))
+        assertTrue(t(10) in window(busy, advisor(TWO)).freeStarts(HOUR, EARLY))
+        val bothBusy = window(busy, advisor(TWO, booked = listOf(span(t(10), t(10, 30)))))
+        assertFalse(t(10) in bothBusy.freeStarts(HOUR, EARLY))
     }
 
     fun `leave and shift edges limit the start`() {
-        val d = day(advisor(shift = span(t(9), t(13)), leave = listOf(span(t(10), t(11)))))
+        val d = window(advisor(shift = span(t(9), t(13)), leave = listOf(span(t(10), t(11)))))
         assertEquals(listOf(t(9), t(9, 30), t(11), t(11, 30), t(12), t(12, 30)), d.freeStarts(HALF_HOUR, EARLY))
     }
 
-    fun `a closure removes overlapping starts for every advisor`() {
-        val d = day(advisor(ONE), advisor(TWO), closures = listOf(span(t(12), t(13))))
+    fun `a gap between opening spans removes overlapping starts for every advisor`() {
+        val d = window(advisor(ONE), advisor(TWO), openings = listOf(span(t(9), t(12)), span(t(13), t(17))))
         val starts = d.freeStarts(HOUR, EARLY)
         assertFalse(t(11, 30) in starts || t(12) in starts || t(12, 30) in starts)
         assertTrue(t(11) in starts && t(13) in starts)
     }
 
     fun `lead time and booking window cut the ends`() {
-        val d = day(advisor(), rules = Rules(1, HOUR))
+        val d = window(advisor(), rules = Rules(1, HOUR))
         assertEquals(t(10), d.freeStarts(HALF_HOUR, t(9)).first())
         assertTrue(d.freeStarts(HALF_HOUR, t(9).minus(Duration.ofDays(2))).isEmpty())
         assertEquals("too_far", d.rejection(span(t(10), t(11)), t(9).minus(Duration.ofDays(2))))
     }
 
     fun `rejection names the first broken rule`() {
-        val d = day(advisor(), closures = listOf(span(t(12), t(13))))
+        val d = window(advisor(), openings = listOf(span(t(9), t(12)), span(t(13), t(17))))
         assertEquals("too_soon", d.rejection(span(t(10), t(11)), t(9, 30)))
         assertEquals("outside_hours", d.rejection(span(t(8), t(9)), EARLY))
         assertEquals("outside_hours", d.rejection(span(t(16, 30), t(17, 30)), EARLY))
         assertEquals("not_on_grid", d.rejection(span(t(10, 15), t(10, 45)), EARLY))
-        assertEquals("closed", d.rejection(span(t(12), t(12, 30)), EARLY))
+        assertEquals("outside_hours", d.rejection(span(t(12), t(12, 30)), EARLY))
         assertEquals(null, d.rejection(span(t(11), t(12)), EARLY))
     }
 
     fun `spring forward day has one hour less`() {
-        val date = LocalDate.of(2030, 3, 31)
-        val hours = Hours(LocalTime.MIDNIGHT, LocalTime.of(4, 0))
-        val open = day(date = date, hours = hours).openSpan()!!
-        val d = day(advisor(shift = open), date = date, hours = hours, rules = Rules(60, Duration.ZERO))
+        val open = span(Instant.parse("2030-03-31T00:00:00Z"), Instant.parse("2030-03-31T03:00:00Z"))
+        val d = window(advisor(shift = open), openings = listOf(open), rules = Rules(60, Duration.ZERO))
         val expected = listOf("00:00", "00:30", "01:00", "01:30", "02:00", "02:30")
             .map { Instant.parse("2030-03-31T${it}:00Z") }
         assertEquals(expected, d.freeStarts(HALF_HOUR, Instant.parse("2030-03-01T00:00:00Z")))
     }
 
     fun `fall back day has one hour more`() {
-        val date = LocalDate.of(2030, 10, 27)
-        val hours = Hours(LocalTime.MIDNIGHT, LocalTime.of(4, 0))
-        val open = day(date = date, hours = hours).openSpan()!!
-        val d = day(advisor(shift = open), date = date, hours = hours, rules = Rules(60, Duration.ZERO))
+        val open = span(Instant.parse("2030-10-26T23:00:00Z"), Instant.parse("2030-10-27T04:00:00Z"))
+        val d = window(advisor(shift = open), openings = listOf(open), rules = Rules(60, Duration.ZERO))
         val starts = d.freeStarts(HALF_HOUR, Instant.parse("2030-10-01T00:00:00Z"))
         assertEquals(10, starts.size)
         assertEquals(Instant.parse("2030-10-26T23:00:00Z"), starts.first())
         assertEquals(Instant.parse("2030-10-27T03:30:00Z"), starts.last())
+    }
+
+    fun `a London day at the clock change starts at 08Z`() {
+        val open = span(
+            LocalDate.of(2026, 3, 29).atTime(9, 0).atZone(LONDON).toInstant(),
+            LocalDate.of(2026, 3, 29).atTime(17, 0).atZone(LONDON).toInstant(),
+        )
+        val d = window(advisor(shift = open), openings = listOf(open), rules = Rules(60, Duration.ZERO))
+        val starts = d.freeStarts(HALF_HOUR, Instant.parse("2026-03-01T00:00:00Z"))
+        assertEquals(Instant.parse("2026-03-29T08:00:00Z"), starts.first())
+        assertEquals(Instant.parse("2026-03-29T15:30:00Z"), starts.last())
+    }
+
+    fun `starts are limited to the window and each opening span has its own grid`() {
+        val second = span(t(13, 15), t(15))
+        val d = window(advisor(shift = span(t(9), t(17))), openings = listOf(span(t(9), t(11)), second))
+        val starts = d.freeStarts(HALF_HOUR, EARLY, span(t(10), t(14)))
+        assertEquals(listOf(t(10), t(10, 30), t(13, 15), t(13, 45)), starts)
     }
 
     fun `nearest returns the closest times in order`() {
@@ -192,8 +201,8 @@ val BookingUnitTest by testSuite("booking unit", testConfig = TestConfig.testSco
         test("leave and shift edges limit the start") {
             FreeTimesCases().`leave and shift edges limit the start`()
         }
-        test("a closure removes overlapping starts for every advisor") {
-            FreeTimesCases().`a closure removes overlapping starts for every advisor`()
+        test("a gap between opening spans removes overlapping starts for every advisor") {
+            FreeTimesCases().`a gap between opening spans removes overlapping starts for every advisor`()
         }
         test("lead time and booking window cut the ends") {
             FreeTimesCases().`lead time and booking window cut the ends`()
@@ -206,6 +215,12 @@ val BookingUnitTest by testSuite("booking unit", testConfig = TestConfig.testSco
         }
         test("fall back day has one hour more") {
             FreeTimesCases().`fall back day has one hour more`()
+        }
+        test("a London day at the clock change starts at 08Z") {
+            FreeTimesCases().`a London day at the clock change starts at 08Z`()
+        }
+        test("starts are limited to the window and each opening span has its own grid") {
+            FreeTimesCases().`starts are limited to the window and each opening span has its own grid`()
         }
         test("nearest returns the closest times in order") {
             FreeTimesCases().`nearest returns the closest times in order`()

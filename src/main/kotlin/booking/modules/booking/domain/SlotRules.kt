@@ -1,30 +1,28 @@
 package booking.modules.booking.domain
 
-import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Span
+import booking.modules.booking.domain.models.WindowData
 import io.ktor.http.HttpStatusCode
 import za.skadush.framework.models.ModulithException
 import java.time.Duration
 import java.time.Instant
 
-private fun DayData.tooSoon(slot: Span, now: Instant) = slot.start < now.plus(rules.minLead)
+private fun WindowData.tooSoon(slot: Span, now: Instant) = slot.start < now.plus(rules.minLead)
 
-private fun DayData.tooFar(slot: Span, now: Instant) =
+private fun WindowData.tooFar(slot: Span, now: Instant) =
     slot.start >= now.plus(Duration.ofDays(rules.windowDays.toLong()))
 
-private fun DayData.outsideHours(slot: Span) = openSpan().let { it == null || !it.contains(slot) }
+private fun WindowData.outsideHours(slot: Span) = openingFor(slot) == null
 
-private fun DayData.offGrid(slot: Span) =
-    openSpan()?.let { Duration.between(it.start, slot.start).toMinutes() % STEP_MINUTES != 0L } ?: false
+private fun WindowData.offGrid(slot: Span) =
+    openingFor(slot)?.let { Duration.between(it.start, slot.start).toMinutes() % STEP_MINUTES != 0L } ?: false
 
-private fun DayData.closed(slot: Span) = closures.any { it.overlaps(slot) }
-
-/** True when the branch's rules allow the slot: lead time, window, hours, grid and closures. */
-fun DayData.isBookable(slot: Span, now: Instant) =
-    !tooSoon(slot, now) && !tooFar(slot, now) && !outsideHours(slot) && !offGrid(slot) && !closed(slot)
+/** True when the branch's rules allow the slot: lead time, window, hours and grid. */
+fun WindowData.isBookable(slot: Span, now: Instant) =
+    !tooSoon(slot, now) && !tooFar(slot, now) && !outsideHours(slot) && !offGrid(slot)
 
 /** Throws the 409 for the first rule the slot breaks, or returns when the slot is bookable. */
-fun DayData.requireBookable(slot: Span, now: Instant) {
+fun WindowData.requireBookable(slot: Span, now: Instant) {
     val refusal = when {
         tooSoon(slot, now) -> ModulithException(
             statusCode = HttpStatusCode.Conflict,
@@ -42,19 +40,13 @@ fun DayData.requireBookable(slot: Span, now: Instant) {
             statusCode = HttpStatusCode.Conflict,
             errorCode = "outside_hours",
             displayMessage = "That time is outside opening hours.",
-            message = "Slot is not inside the opening hours of the day",
+            message = "Slot is not inside one opening span",
         )
         offGrid(slot) -> ModulithException(
             statusCode = HttpStatusCode.Conflict,
             errorCode = "not_on_grid",
             displayMessage = "Pick a time on the half hour.",
             message = "Slot start is not on the 30 minute grid from opening",
-        )
-        closed(slot) -> ModulithException(
-            statusCode = HttpStatusCode.Conflict,
-            errorCode = "closed",
-            displayMessage = "The branch is closed at that time.",
-            message = "Slot overlaps a branch closure",
         )
         else -> null
     }

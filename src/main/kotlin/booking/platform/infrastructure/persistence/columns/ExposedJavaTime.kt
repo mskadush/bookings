@@ -4,7 +4,6 @@ import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Table
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
@@ -28,10 +27,4 @@ fun Table.timestamptz(name: String): Column<Instant> = registerColumn(
 fun Table.pgDate(name: String): Column<LocalDate> = registerColumn(
     name,
     PgType<LocalDate>("DATE", { (it as? java.sql.Date)?.toLocalDate() ?: LocalDate.parse(it.toString()) }),
-)
-
-/** A `time` column as a [LocalTime]. */
-fun Table.pgTime(name: String): Column<LocalTime> = registerColumn(
-    name,
-    PgType<LocalTime>("TIME", { (it as? java.sql.Time)?.toLocalTime() ?: LocalTime.parse(it.toString()) }),
 )

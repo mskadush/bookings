@@ -83,8 +83,8 @@ Tokens come from `tokens.sh`; helpers in `lib.sh`.
 | `steady.sh` | Reads: `oha -z DUR -q 50 -c 20` on the first seed branch's `/free`; confirms 5/s over 50 branches (`DUR` default 30 s) | Read p99 < 200 ms, no read errors, every confirm 201 | `PoolWaitHigh`, Hikari wait metric, Traefik latency, API CPU |
 | `storm.sh` | 500 parallel `oha -n 1`, distinct tokens, one advisor, one slot (`N`) | One 201, 499 x 409, one booking, one outbox row, one mail | Pool wait, 409 count in Traefik, lock waits on the branch row, Tempo traces of the losing requests |
 | `retry.sh` | Same confirm 5x in parallel, one customer | Five 201, one booking, one outbox row | Traces: one insert, four replays |
-| `closure-race.sh` | `N` (200) confirms at 20/s plus three closures posted 2 s apart, same day | No live booking overlaps a closure within 30 s; three closures exist | Exclusive-lock waits, `RESCHEDULED`/`CANCELLED` outbox rows, WireMock mail count |
+| `opening-hours-race.sh` | `N` (200) confirms at 20/s plus three opening-hours PUTs 2 s apart, same day, each opening one more gap | No live booking outside every opening span within 30 s; the window holds four spans | Exclusive-lock waits, `RESCHEDULED`/`CANCELLED` outbox rows, WireMock mail count |
 | `failover.sh` | ~5 confirms/s for `DUR` (60 s); at +10 s kill `api1`, at +25 s kill the Patroni leader | Every 201 present in the DB; no error before first kill | `DatabaseWithoutStandby` firing after the leader dies, Traefik 5xx, SSE RESYNC, `patronictl` / `:8008/primary` |
-| `reset.sh` | none | Truncates bookings, outbox, audit, closures, customers; restores advisor skills; clears WireMock journal | |
+| `reset.sh` | none | Truncates bookings, outbox, audit, customers; restores advisor skills; clears WireMock journal | |
 
 `storm.sh` removes advisor skills for the test; run `reset.sh` before the next scenario (`all.sh` does).

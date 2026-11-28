@@ -20,7 +20,7 @@ private fun List<KoFileDeclaration>.codeLines(match: Regex) =
 private val DRIVERS =
     listOf("org.jetbrains.exposed", "java.sql", "javax.sql", "org.postgresql", "com.zaxxer", "io.ktor.server")
 private val SCHEDULE_WRITE = Regex(
-    "\\b(OpeningHours|Closures|AdvisorShifts|AdvisorSkills|Advisors)\\." +
+    "\\b(OpeningHours|AdvisorShifts|AdvisorSkills|Advisors)\\." +
         "(insert|insertIgnore|upsert|update|deleteWhere)\\b",
 )
 private val SCHEDULE_REPOSITORIES = setOf("ScheduleRepository", "AdvisorRepository")

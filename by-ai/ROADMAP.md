@@ -3,6 +3,7 @@
 ## In Progress
 
 - [007-review-feedback](plans/007-review-feedback.md) · status: in progress · stage: 0 · step: batch A · updated: 2026-11-28 · note: owner review comments on experiment/tier-1-finist (Flyway, permission sets, messages at the throw site, paging, authorizer at service entry, endpoints, workers)
+- [008-instants-at-boundary](plans/008-instants-at-boundary.md) · status: done · stage: 0 · step: review · updated: 2026-11-28 · note: UTC instants only on the wire, dated opening-hours spans, closures dropped (experiment/tier-1-finist-time)
 
 ## Backlog
 

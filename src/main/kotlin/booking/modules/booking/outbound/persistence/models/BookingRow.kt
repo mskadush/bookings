@@ -23,7 +23,7 @@ class BookingRow(
 
     /** The booking after a move: one version up. */
     fun moved(advisorId: AdvisorId, to: Target) = Booking(
-        view.id, view.branchId, advisorId, view.typeId, "${to.slot.start}", "${to.slot.end}", "${to.day}",
+        view.id, view.branchId, advisorId, view.typeId, "${to.slot.start}", "${to.slot.end}",
         view.status, view.version + 1,
     )
 }

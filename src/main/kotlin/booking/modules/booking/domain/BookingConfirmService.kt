@@ -5,7 +5,6 @@ import booking.models.Booking
 import booking.modules.booking.domain.models.BookingConfirmedEvent
 import booking.modules.booking.domain.models.BranchInfo
 import booking.modules.booking.domain.models.ConfirmRequest
-import booking.modules.booking.domain.models.DayData
 import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.outbound.events.BookingEventPublisher
@@ -16,7 +15,7 @@ import booking.modules.booking.outbound.persistence.appointmentType
 import booking.modules.booking.outbound.persistence.bookingOn
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.insertBooking
-import booking.modules.booking.outbound.persistence.loadDay
+import booking.modules.booking.outbound.persistence.loadWindow
 import booking.modules.booking.outbound.persistence.lockCustomer
 import io.ktor.http.HttpStatusCode
 import za.skadush.framework.context.RequestContext
@@ -24,6 +23,7 @@ import za.skadush.framework.models.ModulithException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 
 private const val NEARBY = 5
 
@@ -50,13 +50,14 @@ class BookingConfirmService(
         val type = appointmentType(req.typeId)
         val customerId = lockCustomer(ctx.userId, email)
         val branch = branchInfo(branchId)
-        val day = loadDay(branchId, type.skillId, branch, start.atZone(branch.zone).toLocalDate())
+        val day = branch.dayOf(start)
+        val window = loadWindow(branchId, type.skillId, branch, branch.dayWindow(day))
         val slot = Span(start, start.plus(Duration.ofMinutes(type.durationMinutes.toLong())))
-        val existing = bookingOn(customerId, day.day)
+        val existing = bookingOn(customerId, day)
         if (existing != null) return replayOrRefuse(existing, req, slot)
         val now = clock.instant()
-        day.requireBookable(slot, now)
-        val booking = firstBooked(day.freeAdvisors(slot)) { insertBooking(customerId, it, type.id, slot, day.day) }
+        window.requireBookable(slot, now)
+        val booking = firstBooked(window.freeAdvisors(slot)) { insertBooking(customerId, it, type.id, slot, day) }
             ?: throw ModulithException(
                 statusCode = HttpStatusCode.Conflict,
                 errorCode = "slot_taken",
@@ -72,10 +73,10 @@ class BookingConfirmService(
     private fun BranchTx.nearbyTimes(
         type: AppointmentType,
         branch: BranchInfo,
-        day: DayData,
+        day: LocalDate,
         start: Instant,
         now: Instant,
-    ) = loadDay(branchId, type.skillId, branch, day.day)
+    ) = loadWindow(branchId, type.skillId, branch, branch.dayWindow(day))
         .freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), now)
         .nearest(start, NEARBY)
 

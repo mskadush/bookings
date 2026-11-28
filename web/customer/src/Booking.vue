@@ -9,12 +9,11 @@ const type = ref<Type>()
 const branch = ref<Branch>()
 const day = ref('')
 const starts = ref<string[]>([])
-const zone = ref('UTC')
 const nearby = ref<string[]>([])
 const done = ref<Booking>()
 const msg = ref('')
 
-const fmt = (iso: string) => new Date(iso).toLocaleString([], { timeZone: zone.value, dateStyle: 'medium', timeStyle: 'short' })
+const fmt = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 const guard = async (f: () => Promise<void>) => {
   try { await f() } catch (e) { if (String(e).endsWith(': 401')) emit('expired'); else msg.value = String(e) }
 }
@@ -26,9 +25,11 @@ watch(type, () => guard(async () => {
 }))
 const loadFree = () => guard(async () => {
   if (!type.value || !branch.value || !day.value) return
-  const r = await free(branch.value.id, type.value.id, day.value)
-  zone.value = r.timeZone
-  starts.value = r.starts
+  // the user's local day, as two instants
+  const from = new Date(`${day.value}T00:00`)
+  const to = new Date(from)
+  to.setDate(to.getDate() + 1)
+  starts.value = (await free(branch.value.id, type.value.id, from, to)).starts
 })
 watch([type, branch, day], loadFree)
 // Another customer may take a time while this tab is in the background.

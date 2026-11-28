@@ -34,13 +34,6 @@ value class BookingId(override val value: UUID) : EntityId {
     override fun toString() = value.toString()
 }
 
-/** A branch closure. */
-@Serializable
-@JvmInline
-value class ClosureId(override val value: UUID) : EntityId {
-    override fun toString() = value.toString()
-}
-
 /** A shift or leave of an advisor. */
 @Serializable
 @JvmInline

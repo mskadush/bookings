@@ -3,12 +3,12 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 DUR=${DUR:-30}
-T=$(type_id 'Mortgage 30 min'); DAY=$(next_weekday 2); load_branches
+T=$(type_id 'Mortgage 30 min'); DAY=$(next_weekday 2); load_branches; DAY_END=$(date -u -d "$DAY +1 day" +%Y-%m-%dT00:00:00Z)
 N=$((DUR*5))
 "$HERE/tokens.sh" customer "$N" "steady-$RUN" > "$WORK/tok"
 rtok=$(head -1 "$WORK/tok")
 oha -z "${DUR}s" -q 50 -c 20 --no-tui -H "Host: $API_HOST" -H "Authorization: Bearer $rtok" \
-  "$BASE/branches/${BRANCHES[0]}/free?type=$T&day=$DAY" > "$WORK/reads.txt" 2>&1 &
+  "$BASE/branches/${BRANCHES[0]}/free?type=$T&from=${DAY}T00:00:00Z&to=$DAY_END" > "$WORK/reads.txt" 2>&1 &
 rp=$!
 : > "$WORK/conf"
 i=0

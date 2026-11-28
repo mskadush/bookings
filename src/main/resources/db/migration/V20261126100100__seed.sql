@@ -6,8 +6,12 @@ SELECT (SELECT id FROM bank), 'Branch ' || lpad(n::text, 2, '0'),
        CASE WHEN n % 5 = 0 THEN 'Europe/Berlin' ELSE 'Europe/London' END
 FROM generate_series(1, 50) n;
 
-INSERT INTO opening_hours (branch_id, day_of_week, open_time, close_time)
-SELECT b.id, d, time '09:00', time '17:00' FROM branch b, generate_series(1, 5) d;
+INSERT INTO opening_hours (branch_id, period)
+SELECT b.id,
+       tstzrange((d + time '09:00') AT TIME ZONE b.time_zone, (d + time '17:00') AT TIME ZONE b.time_zone, '[)')
+FROM branch b,
+     generate_series(current_date::timestamp, (current_date + 119)::timestamp, interval '1 day') d
+WHERE extract(isodow FROM d) <= 5;
 
 INSERT INTO skill (name) VALUES ('Mortgage'), ('Savings'), ('Business');
 

@@ -10,7 +10,7 @@ cache. Correctness rests on Postgres constraints and one branch-row lock. The wh
 |---|---|
 | [architecture.md](architecture.md) | Components, code layout, wiring, codegen, data placement, constraints, lock order |
 | [routes.md](routes.md) | Every HTTP route with auth, request, response, errors |
-| [flows.md](flows.md) | Confirm, cancel/reschedule, closure, outbox, SSE, failover |
+| [flows.md](flows.md) | Confirm, cancel/reschedule, opening-hours change, outbox, SSE, failover |
 | [auth.md](auth.md) | JWT providers, staff assignment, PKCE login, mock IdP |
 | [observability.md](observability.md) | OTel signals, Grafana, alerts, load scripts |
 

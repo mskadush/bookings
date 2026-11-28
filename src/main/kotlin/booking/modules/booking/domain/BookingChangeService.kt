@@ -16,7 +16,7 @@ import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.LockMode
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchOf
-import booking.modules.booking.outbound.persistence.loadDay
+import booking.modules.booking.outbound.persistence.loadWindow
 import booking.modules.booking.outbound.persistence.lockedRow
 import booking.modules.booking.outbound.persistence.models.BookingRow
 import booking.modules.booking.outbound.persistence.moveBooking
@@ -98,18 +98,19 @@ class BookingChangeService(
             val duration = row.slot.length()
             val branch = branchInfo(branchId)
             val slot = Span(start, start.plus(duration))
-            val day = loadDay(branchId, row.skillId, branch, start.atZone(branch.zone).toLocalDate())
+            val day = branch.dayOf(start)
+            val window = loadWindow(branchId, row.skillId, branch, branch.dayWindow(day))
             val now = clock.instant()
-            day.requireBookable(slot, now)
-            val advisors = day.ignoringBookings().freeAdvisors(slot).sortedBy { it != row.view.advisorId }
-            val to = Target(slot, day.day)
+            window.requireBookable(slot, now)
+            val advisors = window.ignoringBookings().freeAdvisors(slot).sortedBy { it != row.view.advisorId }
+            val to = Target(slot, day)
             val moved = firstBooked(advisors) { moveBooking(row, it, to) }
                 ?: throw ModulithException(
                     statusCode = HttpStatusCode.Conflict,
                     errorCode = "slot_taken",
                     displayMessage = "That time was just taken.",
                     message = "No advisor was free for the slot at reschedule",
-                    metadata = nearbyMetadata(day.freeStarts(duration, now).nearest(start, NEARBY)),
+                    metadata = nearbyMetadata(window.freeStarts(duration, now).nearest(start, NEARBY)),
                 )
             events.publish(this, BookingRescheduledEvent(moved.id, moved.version, ctx.who()))
             moved

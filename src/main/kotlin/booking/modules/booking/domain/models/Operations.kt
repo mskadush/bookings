@@ -14,9 +14,7 @@ object Operations {
     val StaffCalendarRead = BookingOperation("staff.calendar.read", Permissions.CalendarRead)
     val StaffEventsStream = BookingOperation("staff.events.stream", Permissions.CalendarRead)
     val HoursPut = BookingOperation("schedule.hours.put", Permissions.ScheduleWrite)
-    val ClosureCreate = BookingOperation("schedule.closures.create", Permissions.ScheduleWrite)
-    val ClosureDelete = BookingOperation("schedule.closures.delete", Permissions.ScheduleWrite)
-    val ClosureList = BookingOperation("schedule.closures.list", Permissions.ScheduleRead)
+    val HoursList = BookingOperation("schedule.hours.list", Permissions.ScheduleRead)
     val AdvisorList = BookingOperation("schedule.advisors.list", Permissions.ScheduleRead)
     val ShiftList = BookingOperation("schedule.shifts.list", Permissions.ScheduleRead)
     val ShiftCreate = BookingOperation("schedule.shifts.create", Permissions.ScheduleWrite)
@@ -27,8 +25,8 @@ object Operations {
 
     val all: List<BookingOperation> = listOf(
         TypesList, BranchesList, BranchFree, BookingConfirm, BookingCancel, BookingReschedule, StaffMe,
-        StaffBookingCancel, StaffBookingStatus, StaffCalendarRead, StaffEventsStream, HoursPut, ClosureCreate,
-        ClosureDelete, ClosureList, AdvisorList, ShiftList, ShiftCreate, ShiftDelete, SkillPut, SkillDelete,
+        StaffBookingCancel, StaffBookingStatus, StaffCalendarRead, StaffEventsStream, HoursPut, HoursList,
+        AdvisorList, ShiftList, ShiftCreate, ShiftDelete, SkillPut, SkillDelete,
         ActivePut,
     )
 }

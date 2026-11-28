@@ -39,8 +39,7 @@ fun ResultRow.booking() = Booking(
     BranchId(this[Bookings.branchId]),
     AdvisorId(this[Bookings.advisorId]),
     AppointmentTypeId(this[Bookings.typeId]),
-    "${this[Bookings.period].start}", "${this[Bookings.period].end}", "${this[Bookings.localDate]}",
-    this[Bookings.status], this[Bookings.version],
+    "${this[Bookings.period].start}", "${this[Bookings.period].end}", this[Bookings.status], this[Bookings.version],
 )
 
 // A booking with the skill its type needs and the customer who owns it.
@@ -116,7 +115,7 @@ fun BranchTx.setStatus(row: BookingRow, status: String): Booking {
     }
     return Booking(
         row.view.id, branchId, row.view.advisorId, row.view.typeId, row.view.start, row.view.end,
-        row.view.localDate, status, next,
+        status, next,
     )
 }
 
@@ -149,7 +148,7 @@ fun BranchTx.insertBooking(
             it[localDate] = day
         }.single()[Bookings.id]
     }
-    Booking(BookingId(id), branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "$day", "CONFIRMED", 1)
+    Booking(BookingId(id), branchId, advisorId, typeId, "${slot.start}", "${slot.end}", "CONFIRMED", 1)
 }
 
 /** Gives the booking to [advisorId] at [to], or says why that advisor or the customer's day is taken. */

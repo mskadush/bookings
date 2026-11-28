@@ -6,6 +6,7 @@ import booking.modules.booking.domain.BookingChangeService
 import booking.modules.booking.domain.BranchEventsService
 import booking.modules.booking.domain.CalendarService
 import booking.modules.booking.domain.models.Operations
+import booking.modules.booking.domain.models.Span
 import booking.modules.booking.inbound.http.models.BookingResponse
 import booking.modules.booking.inbound.http.models.StatusBody
 import booking.modules.booking.inbound.http.models.VersionBody
@@ -33,7 +34,7 @@ import za.skadush.framework.models.PageResponse
  *
  * - `POST` cancel and status: load the booking, take its shared branch lock, check the version, write the change and
  *   its outbox row in one transaction.
- * - `GET` calendar: one page of the branch's bookings for a day, read without a lock.
+ * - `GET` calendar: one page of the branch's bookings that overlap `from` to `to`, read without a lock.
  * - `GET` events: the branch's change stream, fed by the branch NOTIFY that `pgListen` delivers, with a RESYNC
  *   frame on every (re)connect.
  */
@@ -53,8 +54,8 @@ fun Route.staffBookingRoutes(
     ) { ctx, r ->
         changes.finish(ctx, BookingId(r.resource.booking), r.body.version, r.body.status).toResponse()
     }
-    val day = define.staff<CalendarResource, PageResponse<BookingResponse>>(Operations.StaffCalendarRead) { ctx, r ->
-        calendar.day(ctx, BranchId(r.branch), r.day, r.page, r.size).map { it.toResponse() }
+    val window = define.staff<CalendarResource, PageResponse<BookingResponse>>(Operations.StaffCalendarRead) { ctx, r ->
+        calendar.bookings(ctx, BranchId(r.branch), Span(r.from, r.to), r.page, r.size).map { it.toResponse() }
     }
     val branchStream = define.staff<EventsResource, Flow<SseEvent>>(Operations.StaffEventsStream) { ctx, r ->
         val changesOfBranch = events.events(ctx, BranchId(r.branch))
@@ -68,6 +69,6 @@ fun Route.staffBookingRoutes(
 
     restBody(HttpMethod.Post, serviceChecks, cancel)
     restBody(HttpMethod.Post, serviceChecks, status)
-    rest(HttpMethod.Get, serviceChecks, day)
+    rest(HttpMethod.Get, serviceChecks, window)
     stream(serviceChecks, branchStream)
 }

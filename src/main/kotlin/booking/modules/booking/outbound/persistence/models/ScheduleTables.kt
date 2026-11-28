@@ -1,6 +1,5 @@
 package booking.modules.booking.outbound.persistence.models
 
-import booking.platform.infrastructure.persistence.columns.pgTime
 import booking.platform.infrastructure.persistence.columns.tstzrange
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.java.javaUUID
@@ -25,18 +24,9 @@ object Branches : Table("branch") {
 }
 
 object OpeningHours : Table("opening_hours") {
-    val branchId = javaUUID("branch_id")
-    val dayOfWeek = integer("day_of_week")
-    val openTime = pgTime("open_time")
-    val closeTime = pgTime("close_time")
-    override val primaryKey = PrimaryKey(branchId, dayOfWeek)
-}
-
-object Closures : Table("closure") {
     val id = javaUUID("id").databaseGenerated()
     val branchId = javaUUID("branch_id")
     val period = tstzrange("period")
-    val reason = text("reason").databaseGenerated()
     override val primaryKey = PrimaryKey(id)
 }
 

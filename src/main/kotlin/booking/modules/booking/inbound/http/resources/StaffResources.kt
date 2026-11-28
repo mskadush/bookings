@@ -7,10 +7,7 @@ import io.ktor.resources.Resource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import za.skadush.framework.http.InstantParam
-import za.skadush.framework.models.LocalDateIsoSerializer
-import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDate
 import java.util.UUID
 
 /** `GET /staff/me`. */
@@ -28,12 +25,13 @@ class StaffCancelResource(val booking: UUID)
 @Resource("/staff/bookings/{booking}/status")
 class StaffStatusResource(val booking: UUID)
 
-/** `GET /staff/branches/{branch}/calendar`: the bookings of [day], else of the branch's today. */
+/** `GET /staff/branches/{branch}/calendar?from=&to=`: the bookings that overlap the window. */
 @Serializable
 @Resource("/staff/branches/{branch}/calendar")
 class CalendarResource(
     val branch: UUID,
-    @Serializable(with = LocalDateIsoSerializer::class) val day: LocalDate? = null,
+    @Serializable(with = InstantParam::class) val from: Instant,
+    @Serializable(with = InstantParam::class) val to: Instant,
     val page: Int? = null,
     val size: Int? = null,
 )
@@ -43,37 +41,21 @@ class CalendarResource(
 @Resource("/staff/branches/{branch}/events")
 class EventsResource(val branch: UUID)
 
-/** `PUT /staff/branches/{branch}/opening-hours/{dow}`, [dow] 1 (Monday) to 7. */
+/** `PUT /staff/branches/{branch}/opening-hours`: replaces the spans inside the window the body covers. */
 @Serializable
-@Resource("/staff/branches/{branch}/opening-hours/{dow}")
-class HoursResource(val branch: UUID, val dow: Int) {
-    init {
-        require(dow in 1..DayOfWeek.entries.size) { "dow must be 1 to 7" }
-    }
+@Resource("/staff/branches/{branch}/opening-hours")
+class HoursPutResource(val branch: UUID)
 
-    val weekday: DayOfWeek get() = DayOfWeek.of(dow)
-}
-
-/** `GET /staff/branches/{branch}/closures?from=&to=`. */
+/** `GET /staff/branches/{branch}/opening-hours?from=&to=`: the spans that overlap the window. */
 @Serializable
-@Resource("/staff/branches/{branch}/closures")
-class ClosuresResource(
+@Resource("/staff/branches/{branch}/opening-hours")
+class HoursResource(
     val branch: UUID,
     @Serializable(with = InstantParam::class) val from: Instant,
     @Serializable(with = InstantParam::class) val to: Instant,
     val page: Int? = null,
     val size: Int? = null,
 )
-
-/** `POST /staff/branches/{branch}/closures`. */
-@Serializable
-@Resource("/staff/branches/{branch}/closures")
-class ClosureCreateResource(val branch: UUID)
-
-/** `DELETE /staff/branches/{branch}/closures/{closure}`. */
-@Serializable
-@Resource("/staff/branches/{branch}/closures/{closure}")
-class ClosureResource(val branch: UUID, val closure: UUID)
 
 /** `GET /staff/branches/{branch}/advisors`. */
 @Serializable

@@ -13,7 +13,7 @@ sequenceDiagram
   C->>A: "POST /bookings {branchId, typeId, start}"
   A->>D: "BranchLock.run: BEGIN, branch FOR SHARE"
   A->>D: "upsert customer, customer FOR UPDATE"
-  A->>D: "load day (hours, closures, shifts, bookings)"
+  A->>D: "load the branch-local day window (opening spans, shifts, bookings)"
   alt "customer already has a live booking that day"
     A-->>C: "201 same booking if same branch, type, start, else 409 one_booking_per_day"
   else "free advisor found"
@@ -58,17 +58,17 @@ Every booking change builds one event class (`BookingConfirmedEvent`, `BookingCa
   exclusion-constraint savepoint loop; failure gives 409 `slot_taken` with up to 5 nearby starts (`BookingChangeService.kt`).
 - Staff cancel is the same function with the staff label; customers get 409 `booking_not_found` for bookings that are not theirs (`BookingChangeService.kt`).
 
-## Closure, auto-cancel, reconcile (`ReassignService.kt`)
+## Opening-hours change, auto-cancel, reconcile (`ReassignService.kt`)
 
-- `POST closures` runs under branch `FOR UPDATE`, inserts the closure, then `reconcile` for CONFIRMED future bookings
-  overlapping it; all in one transaction. Shift, leave, skill revoke and advisor deactivate reconcile that advisor's bookings.
-- Rule writes reconcile in the same transaction too: opening-hours changes, closure delete and skill grant/revoke
-  (the plain writes that used to skip it). A booking outside the new hours or no longer covered is moved to the nearest
+- `PUT opening-hours` runs under branch `FOR UPDATE`, replaces the spans inside its window, then `reconcile` for CONFIRMED
+  future bookings overlapping the window; all in one transaction. Shift, leave, skill revoke and advisor deactivate reconcile that advisor's bookings.
+- Rule writes reconcile in the same transaction too: opening-hours changes and skill grant/revoke
+  (the plain writes that used to skip it). A booking outside the new spans or no longer covered is moved to the nearest
   free start that day (`RESCHEDULED`) or cancelled.
-- A booking still valid (its advisor free of closure, leave, off-shift) is skipped, so a rerun writes nothing.
-  Otherwise: same time with another advisor (`ADVISOR_CHANGED`); else, if a closure covers it, the nearest of 3 free
+- A booking still valid (inside one opening span, its advisor free of leave and on shift) is skipped, so a rerun writes nothing.
+  Otherwise: same time with another advisor (`ADVISOR_CHANGED`); else, if no opening span covers it, the nearest of 3 free
   starts that day (`RESCHEDULED`); else `CANCELLED`. Each change goes through `BookingEventPublisher.publish` (outbox mail, audit, NOTIFY) as `system`.
-- `scripts/closure-race.sh` asserts no live booking overlaps a closure afterwards.
+- `scripts/opening-hours-race.sh` asserts no live booking lies outside every opening span afterwards.
 
 ## Outbox delivery (`MailDeliveryService.kt:27`, `BookingListener.kt`)
 
@@ -109,22 +109,22 @@ sequenceDiagram
   end
 ```
 
-## Closure sequence
+## Opening-hours change sequence
 
 ```mermaid
 sequenceDiagram
   participant M as "Manager app"
   participant A as "API (ScheduleRoutes, ScheduleService, ReassignService)"
   participant D as "Postgres primary"
-  M->>A: "POST /branches/{id}/closures"
+  M->>A: "PUT /staff/branches/{id}/opening-hours [{from,to}]"
   A->>D: "BEGIN, branch FOR UPDATE (waits for confirms)"
-  A->>D: "INSERT closure"
+  A->>D: "DELETE spans inside the window, INSERT the new spans"
   loop "batches of 200 CONFIRMED bookings overlapping, FOR UPDATE ORDER BY id"
     A->>D: "move to another advisor, nearest start, or cancel"
     A->>D: "INSERT outbox, audit, pg_notify per change"
   end
   A->>D: "COMMIT"
-  A-->>M: "201 closure"
+  A-->>M: "204"
 ```
 
 ## Postgres failover

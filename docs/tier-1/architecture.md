@@ -51,7 +51,7 @@ it and the `za.skadush.codegen` plugin generates the `<X>Response` classes from 
 
 ```
 api-model/src/main/kotlin/booking/
-  models/                  Advisor, AppointmentType, Assignment, Booking, BookingIds (typed ids), BranchSummary, Closure, Shift, Staff
+  models/                  Advisor, AppointmentType, Assignment, Booking, BookingIds (typed ids), BranchSummary, OpeningSpan, Shift, Staff
   UuidSerializer.kt
 src/main/kotlin/booking/
   Main.kt                  API entry: config, CompositionRoot, migrate, Netty
@@ -84,7 +84,7 @@ domain `Span` to a Postgres range, and `ApiServer` mounts the module's routes).
 
 ### Codegen
 
-The seven `<X>Response` classes (`Advisor`, `AppointmentType`, `Assignment`, `Booking`, `BranchSummary`, `Closure`,
+The seven `<X>Response` classes (`Advisor`, `AppointmentType`, `Assignment`, `Booking`, `BranchSummary`, `OpeningSpan`,
 `Shift`) are generated from `:api-model` and are data classes with the same field names and JSON as the sources.
 `spec-baseline/` at the repo root holds one JSON per spec; `checkSpecVersions` compares the specs against it. A change to
 a response shape needs `updateSpecBaseline` and a version bump in `Specs.kt` (`version = "1.0.0"` per `classSpec`).
@@ -96,7 +96,7 @@ a response shape needs `updateSpecBaseline` and a version bump in `Specs.kt` (`v
 | domain | `BookingConfirmService` | Confirm under a shared branch lock (`:38`) |
 | domain | `BookingChangeService` | Cancel, finish (COMPLETED, NO_SHOW), reschedule |
 | domain | `ReassignService` | `reconcile` after a schedule change: move or cancel displaced bookings |
-| domain | `ScheduleService`, `AdvisorService` | Opening hours, closures, shifts; advisor skills and active switch; each reconciles |
+| domain | `ScheduleService`, `AdvisorService` | Opening spans, shifts; advisor skills and active switch; each reconciles |
 | domain | `AvailabilityService`, `CalendarService`, `StaffAccessService` | Picker reads, staff calendar, assignment and permission checks |
 | domain | `BranchEventsService`, `MailDeliveryService`, `AuthorizerBoot` | SSE source, outbox send, catalogue seed and boot check |
 | inbound | `*Routes`, `Policies` | Library verbs on typed resources with an `Access`; `CustomerSignedIn`, `StaffSignedIn`, `CanViewBranch`, `CanChangeBooking`, `CanManageSchedule` |
@@ -137,8 +137,7 @@ Tokens live in browser `sessionStorage`. No cache.
 |---|---|---|
 | `bank` | booking window days, min lead minutes | CHECKs `> 0`, `>= 0` |
 | `branch` | name, IANA time zone | FK to bank |
-| `opening_hours` | per branch and ISO weekday 1..7 | PK `(branch_id, day_of_week)`, `close_time > open_time` |
-| `closure` | `tstzrange` per branch | finite, non-empty range; gist index |
+| `opening_hours` | dated UTC `tstzrange` span per branch | finite, non-empty range; EXCLUDE gist, spans of one branch never overlap |
 | `advisor`, `advisor_skill`, `advisor_shift` | advisors, skills, SHIFT/LEAVE ranges | `staff_subject` unique; kind CHECK; finite range |
 | `appointment_type`, `skill` | duration 30 or 60 min, required skill | CHECK on duration |
 | `customer` | `external_subject` (token `sub`), email | `external_subject` unique; upserted on first confirm |
@@ -177,7 +176,7 @@ write cannot compile into a path without the lock and cannot run under a shared 
 
 | Step | Lock | Used by |
 |---|---|---|
-| 1 | `branch` row `FOR UPDATE` (`LockMode.EXCLUSIVE`) | Every branch-rule write: opening hours, closure add/remove, shift/leave add/remove, advisor skill grant/revoke, advisor active, and the `reconcile` that follows |
+| 1 | `branch` row `FOR UPDATE` (`LockMode.EXCLUSIVE`) | Every branch-rule write: opening-hours span replace, shift/leave add/remove, advisor skill grant/revoke, advisor active, and the `reconcile` that follows |
 | 1 | `branch` row `FOR SHARE` (`LockMode.SHARED`) | Confirm, cancel, reschedule, status change (many at once; blocked while a rule write is open) |
 | 2 | `customer` row `FOR UPDATE` (after upsert) | Confirm only (`CustomerRepository.kt`, called at `BookingConfirmService.kt`) |
 | 2 | `booking` row `FOR UPDATE OF b` | Cancel, reschedule, status (`BookingRepository.kt`, `BookingChangeService.kt`); `reconcile` locks all affected rows `ORDER BY b.id` (`BookingRepository.kt`, `ReassignService.kt`) |

@@ -19,7 +19,11 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { timeStyle: 
 
 async function refetch() {
   try {
-    rows.value = await calendar(branch.value)
+    const from = new Date()
+    from.setHours(0, 0, 0, 0)
+    const to = new Date(from)
+    to.setDate(to.getDate() + 1)
+    rows.value = await calendar(branch.value, from, to)
     msg.value = ''
   } catch (e) {
     msg.value = String(e)

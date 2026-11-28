@@ -2,7 +2,7 @@
   "format": 1,
   "spec": "booking.modules.booking.inbound.http.models.BookingResponse",
   "source": "booking.models.Booking",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "annotations": [
     {
       "type": "kotlinx.serialization.Serializable",
@@ -42,12 +42,6 @@
     },
     {
       "name": "end",
-      "type": "kotlin.String",
-      "nullable": false,
-      "annotations": []
-    },
-    {
-      "name": "localDate",
       "type": "kotlin.String",
       "nullable": false,
       "annotations": []

@@ -6,7 +6,6 @@ import booking.models.Booking
 import booking.models.BookingId
 import booking.models.BranchId
 import booking.modules.booking.domain.ReassignService
-import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
@@ -15,14 +14,12 @@ import booking.modules.booking.outbound.events.BookingEventPublisher
 import booking.modules.booking.outbound.events.BranchNotificationSource
 import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.LockMode
-import booking.modules.booking.outbound.persistence.addClosure
 import booking.modules.booking.outbound.persistence.addShift
 import booking.modules.booking.outbound.persistence.applyOnce
 import booking.modules.booking.outbound.persistence.grantSkill
 import booking.modules.booking.outbound.persistence.inBranchTx
 import booking.modules.booking.outbound.persistence.inTx
 import booking.modules.booking.outbound.persistence.putOpeningHours
-import booking.modules.booking.outbound.persistence.removeClosure
 import booking.modules.booking.outbound.persistence.removeShift
 import booking.modules.booking.outbound.persistence.revokeSkill
 import booking.modules.booking.outbound.persistence.setActive
@@ -69,9 +66,8 @@ import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.sql.SQLException
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalTime
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Base64
 import java.util.Date
@@ -102,8 +98,8 @@ import za.skadush.framework.models.ModulithException
 
 private val METHODS = setOf("get", "post", "put", "delete", "patch")
 
-// the 22 declared operations plus the health probe and this document
-private const val DOCUMENTED_ROUTES = 24
+// the 20 declared operations plus the health probe and this document
+private const val DOCUMENTED_ROUTES = 22
 
 private fun operationId(operation: JsonObject): String = operation["operationId"]!!.jsonPrimitive.content
 
@@ -177,11 +173,11 @@ private class RoutesCases {
 
     fun `the picker lists free times and a confirm shows up in them`() = app {
         val f = Fixture(db) // own fixture: other tests book on the shared one
-        val url = "/branches/${f.branchId}/free?type=${f.typeId}&day=$TUESDAY"
+        val url = "/branches/${f.branchId}/free?type=${f.typeId}&${f.window(TUESDAY)}"
         val before = client.get(url) { header(HttpHeaders.Authorization, "Bearer $customer") }
         assertEquals(HttpStatusCode.OK, before.status)
         val body = Json.parseToJsonElement(before.bodyAsText()).jsonObject
-        assertEquals("Europe/London", body["timeZone"]!!.jsonPrimitive.content)
+        assertEquals(setOf("starts"), body.keys)
         val starts = body["starts"]!!.jsonArray.map { it.jsonPrimitive.content }
         assertEquals(16, starts.size)
         assertEquals(f.at(TUESDAY, 9).toString(), starts.first())
@@ -227,21 +223,21 @@ private class RoutesCases {
         assertEquals(HttpStatusCode.Forbidden, typesAsStaff.status)
         val typesAsCustomer = client.get("/types") { header(HttpHeaders.Authorization, "Bearer $customer") }
         assertEquals(HttpStatusCode.OK, typesAsCustomer.status)
-        val hours = """{"open":"08:00","close":"18:00"}"""
-        val asCustomer = client.put("/staff/branches/${f.branchId}/opening-hours/1") {
+        val hours = """[{"from":"${f.at(TUESDAY, 8)}","to":"${f.at(TUESDAY, 18)}"}]"""
+        val asCustomer = client.put("/staff/branches/${f.branchId}/opening-hours") {
             header(HttpHeaders.Authorization, "Bearer $customer")
             contentType(ContentType.Application.Json)
             setBody(hours)
         }
         assertEquals(HttpStatusCode.Forbidden, asCustomer.status)
-        val asStaff = client.put("/staff/branches/${f.branchId}/opening-hours/1") {
+        val asStaff = client.put("/staff/branches/${f.branchId}/opening-hours") {
             header(HttpHeaders.Authorization, "Bearer $staff")
             contentType(ContentType.Application.Json)
             setBody(hours)
         }
         assertEquals(HttpStatusCode.NoContent, asStaff.status)
-        val sql = "SELECT count(*) FROM opening_hours WHERE branch_id = ? AND open_time = '08:00'"
-        assertEquals(1, db.count(sql, f.branchId))
+        val sql = "SELECT count(*) FROM opening_hours WHERE branch_id = ? AND lower(period) = ?::timestamptz"
+        assertEquals(1, db.count(sql, f.branchId, f.at(TUESDAY, 8).toString()))
     }
 
     fun `branches are listed by skill, ten at a time`() = app {
@@ -273,8 +269,9 @@ private class RoutesCases {
         )
         val view = db.confirm(CLOCK, caller(), ConfirmRequest(g.branchId, g.typeId, g.at(TUESDAY, 10)))
         val res = putJson(
-            "/staff/branches/${g.branchId}/opening-hours/${TUESDAY.dayOfWeek.value}",
-            """{"open":"13:00","close":"17:00"}""",
+            "/staff/branches/${g.branchId}/opening-hours",
+            """[{"from":"${g.at(TUESDAY, 9)}","to":"${g.at(TUESDAY, 9, 30)}"},""" +
+                """{"from":"${g.at(TUESDAY, 13)}","to":"${g.at(TUESDAY, 17)}"}]""",
         )
         assertEquals(HttpStatusCode.NoContent, res.status)
         val moved = db.count(
@@ -286,6 +283,61 @@ private class RoutesCases {
             view.id, g.at(TUESDAY, 10).toString(),
         )
         assertEquals(0, stillAtTen)
+    }
+
+    fun `a span PUT replaces only the spans inside its window`() = app {
+        val g = Fixture(db)
+        db.exec(
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
+                "VALUES ('route-staff', ?, '2029-01-01', '2031-01-01', 'manager')",
+            g.branchId,
+        )
+        val put = putJson(
+            "/staff/branches/${g.branchId}/opening-hours",
+            """[{"from":"${g.at(TUESDAY, 10)}","to":"${g.at(TUESDAY, 12)}"},""" +
+                """{"from":"${g.at(TUESDAY, 13)}","to":"${g.at(TUESDAY, 15)}"}]""",
+        )
+        assertEquals(HttpStatusCode.NoContent, put.status)
+        val read = client.get("/staff/branches/${g.branchId}/opening-hours?${g.window(TUESDAY)}") {
+            header(HttpHeaders.Authorization, "Bearer ${bearer("route-staff")}")
+        }
+        val spans = items(read.bodyAsText()).map {
+            it.jsonObject["from"]!!.jsonPrimitive.content to it.jsonObject["to"]!!.jsonPrimitive.content
+        }
+        val expected = listOf(9 to 10, 10 to 12, 13 to 15, 15 to 17).map { (a, b) ->
+            g.at(TUESDAY, a).toString() to g.at(TUESDAY, b).toString()
+        }
+        assertEquals(expected, spans)
+        val untouched = "SELECT count(*) FROM opening_hours WHERE branch_id = ? AND lower(period) = ?::timestamptz"
+        assertEquals(1, db.count(untouched, g.branchId, g.at(TUESDAY.plusDays(1), 9).toString()))
+    }
+
+    fun `a body with overlapping or empty spans is 400 and changes nothing`() = app {
+        val g = Fixture(db)
+        db.exec(
+            "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
+                "VALUES ('route-staff', ?, '2029-01-01', '2031-01-01', 'manager')",
+            g.branchId,
+        )
+        fun span(from: Int, to: Int) = """{"from":"${g.at(TUESDAY, from)}","to":"${g.at(TUESDAY, to)}"}"""
+        val bodies = listOf("[${span(9, 11)},${span(10, 12)}]", "[${span(11, 9)}]", "[${span(9, 9)}]", "[]")
+        for (body in bodies) {
+            val res = putJson("/staff/branches/${g.branchId}/opening-hours", body)
+            assertEquals(HttpStatusCode.BadRequest, res.status, body)
+            val code = Json.parseToJsonElement(res.bodyAsText()).jsonObject["code"]!!.jsonPrimitive.content
+            assertEquals("invalid_request", code, body)
+        }
+        val nine = "SELECT count(*) FROM opening_hours WHERE branch_id = ? AND lower(period) = ?::timestamptz"
+        assertEquals(1, db.count(nine, g.branchId, g.at(TUESDAY, 9).toString()))
+    }
+
+    fun `a free-times window needs from before to and at most 31 days`() = app {
+        val base = "/branches/${f.branchId}/free?type=${f.typeId}"
+        suspend fun status(query: String) =
+            client.get("$base&$query") { header(HttpHeaders.Authorization, "Bearer $customer") }.status
+        assertEquals(HttpStatusCode.BadRequest, status("from=${f.at(TUESDAY, 9)}&to=${f.at(TUESDAY, 9)}"))
+        assertEquals(HttpStatusCode.BadRequest, status("from=${f.at(TUESDAY, 0)}&to=${f.at(TUESDAY.plusDays(32), 0)}"))
+        assertEquals(HttpStatusCode.OK, status("from=${f.at(TUESDAY, 0)}&to=${f.at(TUESDAY.plusDays(31), 0)}"))
     }
 
     fun `malformed JSON is 400 invalid_request`() = app {
@@ -306,7 +358,7 @@ private class RoutesCases {
         assertEquals("unknown_reference", code)
     }
 
-    fun `a manager reads closures, advisors and shifts, and a clerk gets 403`() = app {
+    fun `a manager reads opening hours, advisors and shifts, and a clerk gets 403`() = app {
         val g = Fixture(db)
         db.exec(
             "INSERT INTO staff_assignment (staff_subject, branch_id, valid_from, valid_to, permission_set) " +
@@ -314,17 +366,16 @@ private class RoutesCases {
                 "('read-clerk', ?, '2029-01-01', '2031-01-01', 'staff')",
             g.branchId, g.branchId,
         )
-        val closure = g.closure(g.at(TUESDAY, 12), g.at(TUESDAY, 13))
-        val window = "from=${g.at(TUESDAY, 0)}&to=${g.at(TUESDAY, 23)}"
+        g.lunchGap(TUESDAY)
+        val window = g.window(TUESDAY)
         val base = "/staff/branches/${g.branchId}"
         suspend fun get(path: String, who: String) =
             client.get(path) { header(HttpHeaders.Authorization, "Bearer ${bearer(who)}") }
 
-        val closures = get("$base/closures?$window", "read-boss")
-        assertEquals(HttpStatusCode.OK, closures.status)
-        val first = items(closures.bodyAsText()).single().jsonObject
-        assertEquals(closure.value, first["id"]!!.jsonPrimitive.content.let(UUID::fromString))
-        assertEquals(g.at(TUESDAY, 12).toString(), first["from"]!!.jsonPrimitive.content)
+        val hours = get("$base/opening-hours?$window", "read-boss")
+        assertEquals(HttpStatusCode.OK, hours.status)
+        val spans = items(hours.bodyAsText()).map { it.jsonObject["from"]!!.jsonPrimitive.content }
+        assertEquals(listOf(g.at(TUESDAY, 9).toString(), g.at(TUESDAY, 13).toString()), spans)
 
         val advisors = items(get("$base/advisors", "read-boss").bodyAsText()).single().jsonObject
         assertEquals(g.advisorId.value, advisors["id"]!!.jsonPrimitive.content.let(UUID::fromString))
@@ -336,7 +387,9 @@ private class RoutesCases {
         val kind = items(shifts.bodyAsText()).single().jsonObject["kind"]!!
         assertEquals("SHIFT", kind.jsonPrimitive.content)
 
-        val paths = listOf("$base/closures?$window", "$base/advisors", "$base/advisors/${g.advisorId}/shifts?$window")
+        val paths = listOf(
+            "$base/opening-hours?$window", "$base/advisors", "$base/advisors/${g.advisorId}/shifts?$window",
+        )
         for (path in paths) {
             assertEquals(HttpStatusCode.Forbidden, get(path, "read-clerk").status, path)
         }
@@ -440,7 +493,7 @@ private class AuthCases {
     fun `schedule reads need the manager permission set at the branch, the staff one is refused`() = app {
         assign("desk", f.branchId, "staff")
         assign("boss", f.branchId, "manager")
-        val path = "/staff/branches/${f.branchId}/closures?from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:00Z"
+        val path = "/staff/branches/${f.branchId}/opening-hours?from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:00Z"
         val refused = client.get(path) { header(HttpHeaders.Authorization, "Bearer ${staffIdp.token("desk")}") }
         assertEquals(HttpStatusCode.Forbidden, refused.status)
         assertTrue("forbidden_schedule_read" in refused.bodyAsText())
@@ -456,11 +509,11 @@ private class AuthCases {
     fun `assigned staff reach the calendar and cancel, using the booking's own branch`() = app {
         assign("desk", f.branchId, "staff")
         val token = staffIdp.token("desk")
-        val calendar = client.get("/staff/branches/${f.branchId}/calendar?day=$TUESDAY") {
+        val calendar = client.get("/staff/branches/${f.branchId}/calendar?${f.window(TUESDAY)}") {
             header(HttpHeaders.Authorization, "Bearer $token")
         }
         assertEquals(HttpStatusCode.OK, calendar.status)
-        val other = client.get("/staff/branches/${elsewhere.branchId}/calendar?day=$TUESDAY") {
+        val other = client.get("/staff/branches/${elsewhere.branchId}/calendar?${f.window(TUESDAY)}") {
             header(HttpHeaders.Authorization, "Bearer $token")
         }
         assertEquals(HttpStatusCode.Forbidden, other.status)
@@ -471,10 +524,10 @@ private class AuthCases {
     fun `only a manager changes the schedule`() = app {
         assign("clerk", f.branchId, "staff")
         assign("boss", f.branchId, "manager")
-        suspend fun put(subject: String) = client.put("/staff/branches/${f.branchId}/opening-hours/1") {
+        suspend fun put(subject: String) = client.put("/staff/branches/${f.branchId}/opening-hours") {
             header(HttpHeaders.Authorization, "Bearer ${staffIdp.token(subject, roles = listOf("staff", "manager"))}")
             contentType(ContentType.Application.Json)
-            setBody("""{"open":"08:00","close":"18:00"}""")
+            setBody("""[{"from":"${f.at(TUESDAY, 8)}","to":"${f.at(TUESDAY, 18)}"}]""")
         }
         assertEquals(HttpStatusCode.Forbidden, put("clerk").status)
         assertEquals(HttpStatusCode.NoContent, put("boss").status)
@@ -637,7 +690,8 @@ private class ConfirmCases {
         assertEquals(f.advisorId, view.advisorId)
         assertEquals(f.at(TUESDAY, 10).toString(), view.start)
         assertEquals(f.at(TUESDAY, 10, 30).toString(), view.end)
-        assertEquals("$TUESDAY", view.localDate)
+        val day = localDates(view.id)
+        assertEquals(listOf("$TUESDAY"), day)
         assertEquals(1, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
         assertEquals(1, db.count("SELECT count(*) FROM outbox WHERE booking_id = ? AND event = 'CONFIRMED'", view.id))
         assertEquals(1, db.count("SELECT count(*) FROM audit WHERE booking_id = ?", view.id))
@@ -645,13 +699,13 @@ private class ConfirmCases {
 
     fun `rules are refused with 422 and a reason`() {
         val f = Fixture(db)
-        f.closure(f.at(TUESDAY, 12), f.at(TUESDAY, 13))
+        f.lunchGap(TUESDAY)
         val unprocessable = HttpStatusCode.Conflict
         refused(unprocessable, "too_soon") { db.book(f, caller(), NOW.plusSeconds(60)) }
         refused(unprocessable, "too_far") { db.book(f, caller(), f.at(TUESDAY.plusDays(60), 10)) }
         refused(unprocessable, "outside_hours") { db.book(f, caller(), f.at(TUESDAY, 8)) }
         refused(unprocessable, "not_on_grid") { db.book(f, caller(), f.at(TUESDAY, 10, 15)) }
-        refused(unprocessable, "closed") { db.book(f, caller(), f.at(TUESDAY, 12)) }
+        refused(unprocessable, "outside_hours") { db.book(f, caller(), f.at(TUESDAY, 12)) }
         val unknown = AppointmentTypeId(UUID.randomUUID())
         refused(unprocessable, "unknown_type") { db.book(f, caller(), f.at(TUESDAY, 10), typeId = unknown) }
         assertEquals(0, db.count("SELECT count(*) FROM booking WHERE branch_id = ?", f.branchId))
@@ -708,14 +762,14 @@ private class ConfirmCases {
         }
     }
 
-    fun `a confirm waits for a closure and then sees it`() {
+    fun `a confirm waits for an opening-hours change and then sees it`() {
         val f = Fixture(db)
         val slot = f.at(TUESDAY, 10)
         val held = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val closure = pool.submit {
+        val change = pool.submit {
             db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
-                addClosure(Span(slot, slot.plusSeconds(1800)), "race")
+                putOpeningHours(listOf(Span(f.at(TUESDAY, 9), slot), Span(slot.plusSeconds(1800), f.at(TUESDAY, 17))))
                 held.countDown()
                 release.await(10, TimeUnit.SECONDS)
             }
@@ -725,10 +779,43 @@ private class ConfirmCases {
             assertFailsWith<ModulithException> { db.book(f, caller(), slot) }
         }
         Thread.sleep(300)
-        assertTrue(!confirm.isDone, "confirm did not wait for the closure")
+        assertTrue(!confirm.isDone, "confirm did not wait for the opening-hours change")
         release.countDown()
-        closure.get(5, TimeUnit.SECONDS)
-        assertEquals("closed", confirm.get(5, TimeUnit.SECONDS).errorCode)
+        change.get(5, TimeUnit.SECONDS)
+        assertEquals("outside_hours", confirm.get(5, TimeUnit.SECONDS).errorCode)
+    }
+
+    private fun localDates(id: BookingId): List<String> =
+        db.read { c -> c.query("SELECT local_date::text FROM booking WHERE id = ?", id) { it.getString(1) } }
+
+    fun `free times on a London clock-change day come back as the right UTC instants`() {
+        val f = Fixture(db)
+        val day = LocalDate.of(2026, 3, 29)
+        f.openSpans(day, f.at(day, 9) to f.at(day, 17))
+        f.shift(f.advisorId, f.at(day, 9), f.at(day, 17), "SHIFT")
+        val clock = Clock.fixed(Instant.parse("2026-03-01T00:00:00Z"), ZoneOffset.UTC)
+        val window = Span(f.at(day, 0), f.at(day.plusDays(1), 0))
+        val free = runBlocking {
+            testRoot(db, clock).booking.availability.freeTimes(caller().ctx, f.branchId, f.typeId, window)
+        }
+        assertEquals(16, free.starts.size)
+        assertEquals(Instant.parse("2026-03-29T08:00:00Z"), free.starts.first())
+        assertEquals(Instant.parse("2026-03-29T15:30:00Z"), free.starts.last())
+    }
+
+    fun `one booking per branch day follows local midnight, not the UTC day`() {
+        val f = Fixture(db, "Europe/Berlin")
+        val late = f.at(TUESDAY, 23, 30)
+        val after = f.at(TUESDAY.plusDays(1), 0)
+        f.openSpans(TUESDAY, f.at(TUESDAY, 22) to f.at(TUESDAY.plusDays(1), 2))
+        f.shift(f.advisorId, f.at(TUESDAY, 22), f.at(TUESDAY.plusDays(1), 2), "SHIFT")
+        val who = caller()
+        val first = db.book(f, who, late)
+        val second = db.book(f, who, after)
+        assertEquals(listOf("$TUESDAY"), localDates(first.id))
+        assertEquals(listOf("${TUESDAY.plusDays(1)}"), localDates(second.id))
+        refused(HttpStatusCode.Conflict, "one_booking_per_day") { db.book(f, who, f.at(TUESDAY, 22)) }
+        refused(HttpStatusCode.Conflict, "one_booking_per_day") { db.book(f, who, f.at(TUESDAY.plusDays(1), 1)) }
     }
 
     fun `many customers racing for one advisor and time give exactly one booking`() {
@@ -830,16 +917,16 @@ private class ChangeCases {
         assertEquals("CONFIRMED", book(f, caller(1), 10).status)
     }
 
-    fun `reschedule to a taken time is 409 and to a closed time is 422`() {
+    fun `reschedule to a taken time is 409 and to a time outside the hours is 409`() {
         val f = Fixture(db)
-        f.closure(f.at(TUESDAY, 12), f.at(TUESDAY, 13))
+        f.lunchGap(TUESDAY)
         val view = book(f, caller(), 10)
         book(f, caller(1), 14)
         val clerk = f.staffHere()
         refused(HttpStatusCode.Conflict, "slot_taken") {
             db.reschedule(clerk, CLOCK, view.id, view.version, f.at(TUESDAY, 14))
         }
-        refused(HttpStatusCode.Conflict, "closed") {
+        refused(HttpStatusCode.Conflict, "outside_hours") {
             db.reschedule(clerk, CLOCK, view.id, view.version, f.at(TUESDAY, 12))
         }
         assertEquals(0, events(view.id, "RESCHEDULED"))
@@ -947,26 +1034,26 @@ private class ReassignCases {
         assertEquals(listOf("CONFIRMED", second), status(kept.id).take(2))
     }
 
-    fun `a closure moves the booking to the nearest free time, or cancels it`() {
+    fun `a shorter opening span moves the booking to the nearest free time, or cancels it`() {
         val f = Fixture(db)
         val moved = book(f, 10)
         db.inBranchTx(f.branchId, LockMode.EXCLUSIVE) {
-            val span = Span(f.at(TUESDAY, 10), f.at(TUESDAY, 11))
-            addClosure(span, "burst pipe")
+            val span = Span(f.at(TUESDAY, 9), f.at(TUESDAY, 17))
+            val gap = listOf(Span(f.at(TUESDAY, 9), f.at(TUESDAY, 10)), Span(f.at(TUESDAY, 11), f.at(TUESDAY, 17)))
+            putOpeningHours(gap)
             reconcile(within = span)
         }
         val now = status(moved.id)
         assertEquals("CONFIRMED", now[0])
         val start = now[3] as Instant
-        assertTrue(start < f.at(TUESDAY, 10) || start >= f.at(TUESDAY, 11), "$start is inside the closure")
+        assertTrue(start < f.at(TUESDAY, 10) || start >= f.at(TUESDAY, 11), "$start is inside the gap")
         assertEquals(1, outbox(moved.id, "RESCHEDULED"))
 
         val g = Fixture(db)
         val cancelled = book(g, 10)
+        db.exec("DELETE FROM opening_hours WHERE branch_id = ?", g.branchId)
         db.inBranchTx(g.branchId, LockMode.EXCLUSIVE) {
-            val span = Span(g.at(TUESDAY, 0), g.at(TUESDAY.plusDays(1), 0))
-            addClosure(span, "all day")
-            reconcile(within = span)
+            reconcile(within = Span(g.at(TUESDAY, 0), g.at(TUESDAY.plusDays(1), 0)))
         }
         assertEquals("CANCELLED", status(cancelled.id)[0])
         assertEquals(1, outbox(cancelled.id, "CANCELLED"))
@@ -1084,14 +1171,9 @@ private class BranchLockCases {
 
     /** Every schedule write path, with the rows it needs created first. */
     private fun writePaths(): Map<String, BranchTx.() -> Unit> {
-        val closure = f.closure(f.at(TUESDAY, 14), f.at(TUESDAY, 15))
         val shift = f.shift(f.advisorId, f.at(TUESDAY, 15), f.at(TUESDAY, 16), "LEAVE")
         return mapOf(
-            "putOpeningHours" to fun BranchTx.() {
-                putOpeningHours(DayOfWeek.MONDAY, Hours(LocalTime.of(8, 0), LocalTime.of(18, 0)))
-            },
-            "addClosure" to fun BranchTx.() { addClosure(span, "x") },
-            "removeClosure" to fun BranchTx.() { removeClosure(closure) },
+            "putOpeningHours" to fun BranchTx.() { putOpeningHours(listOf(Span(f.at(TUESDAY, 8), f.at(TUESDAY, 18)))) },
             "addShift" to fun BranchTx.() { addShift(f.advisorId, span, ShiftKind.LEAVE) },
             "removeShift" to fun BranchTx.() { removeShift(f.advisorId, shift) },
             "grantSkill" to fun BranchTx.() { grantSkill(f.advisorId, f.skillId) },
@@ -1263,7 +1345,19 @@ private class MigrationsCases {
 
     fun `ranges must be bounded and not empty`() {
         val same: Instant = ten
-        assertEquals("23514", sqlState { f.closure(same, same) })
+        val sql = "INSERT INTO opening_hours (branch_id, period) VALUES (?, tstzrange(?, ?, '[)'))"
+        assertEquals("23514", sqlState { db.exec(sql, f.branchId, same, same) })
+    }
+
+    fun `opening spans of one branch cannot overlap, adjacent ones can`() {
+        val g = Fixture(db)
+        val sql = "INSERT INTO opening_hours (branch_id, period) VALUES (?, tstzrange(?, ?, '[)'))"
+        assertEquals(EXCLUSION, sqlState { db.exec(sql, g.branchId, g.at(TUESDAY, 12), g.at(TUESDAY, 18)) })
+        g.openSpans(TUESDAY, g.at(TUESDAY, 9) to g.at(TUESDAY, 12))
+        db.exec(sql, g.branchId, g.at(TUESDAY, 12), g.at(TUESDAY, 18))
+        val other = Fixture(db)   // another branch has its own seeded spans, which must be cleared first
+        other.openSpans(TUESDAY)
+        db.exec(sql, other.branchId, g.at(TUESDAY, 12), g.at(TUESDAY, 18))
     }
 }
 
@@ -1330,14 +1424,23 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         test("changing opening hours displaces a booking that falls outside them") {
             routes.value.`changing opening hours displaces a booking that falls outside them`()
         }
+        test("a span PUT replaces only the spans inside its window") {
+            routes.value.`a span PUT replaces only the spans inside its window`()
+        }
+        test("a body with overlapping or empty spans is 400 and changes nothing") {
+            routes.value.`a body with overlapping or empty spans is 400 and changes nothing`()
+        }
+        test("a free-times window needs from before to and at most 31 days") {
+            routes.value.`a free-times window needs from before to and at most 31 days`()
+        }
         test("malformed JSON is 400 invalid_request") {
             routes.value.`malformed JSON is 400 invalid_request`()
         }
         test("an unknown skill id is 409, not a server error") {
             routes.value.`an unknown skill id is 409, not a server error`()
         }
-        test("a manager reads closures, advisors and shifts, and a clerk gets 403") {
-            routes.value.`a manager reads closures, advisors and shifts, and a clerk gets 403`()
+        test("a manager reads opening hours, advisors and shifts, and a clerk gets 403") {
+            routes.value.`a manager reads opening hours, advisors and shifts, and a clerk gets 403`()
         }
     }
 
@@ -1408,8 +1511,14 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         test("a refused confirm leaves no rows and no notification") {
             confirm.value.`a refused confirm leaves no rows and no notification`()
         }
-        test("a confirm waits for a closure and then sees it") {
-            confirm.value.`a confirm waits for a closure and then sees it`()
+        test("a confirm waits for an opening-hours change and then sees it") {
+            confirm.value.`a confirm waits for an opening-hours change and then sees it`()
+        }
+        test("free times on a London clock-change day come back as the right UTC instants") {
+            confirm.value.`free times on a London clock-change day come back as the right UTC instants`()
+        }
+        test("one booking per branch day follows local midnight, not the UTC day") {
+            confirm.value.`one booking per branch day follows local midnight, not the UTC day`()
         }
         test("many customers racing for one advisor and time give exactly one booking") {
             confirm.value.`many customers racing for one advisor and time give exactly one booking`()
@@ -1435,8 +1544,8 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         test("reschedule moves the booking and mails once") {
             ChangeCases().`reschedule moves the booking and mails once`()
         }
-        test("reschedule to a taken time is 409 and to a closed time is 422") {
-            ChangeCases().`reschedule to a taken time is 409 and to a closed time is 422`()
+        test("reschedule to a taken time is 409 and to a time outside the hours is 409") {
+            ChangeCases().`reschedule to a taken time is 409 and to a time outside the hours is 409`()
         }
         test("completed and no-show keep the time, need a past booking and send no mail") {
             ChangeCases().`completed and no-show keep the time, need a past booking and send no mail`()
@@ -1456,8 +1565,8 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         test("a taken colleague does not get a double booking") {
             ReassignCases().`a taken colleague does not get a double booking`()
         }
-        test("a closure moves the booking to the nearest free time, or cancels it") {
-            ReassignCases().`a closure moves the booking to the nearest free time, or cancels it`()
+        test("a shorter opening span moves the booking to the nearest free time, or cancels it") {
+            ReassignCases().`a shorter opening span moves the booking to the nearest free time, or cancels it`()
         }
         test("deactivating an advisor reassigns their future bookings") {
             ReassignCases().`deactivating an advisor reassigns their future bookings`()
@@ -1536,6 +1645,9 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         }
         test("outbox is unique per booking, event and version") {
             migrations.value.`outbox is unique per booking, event and version`()
+        }
+        test("opening spans of one branch cannot overlap, adjacent ones can") {
+            migrations.value.`opening spans of one branch cannot overlap, adjacent ones can`()
         }
         test("ranges must be bounded and not empty") {
             migrations.value.`ranges must be bounded and not empty`()

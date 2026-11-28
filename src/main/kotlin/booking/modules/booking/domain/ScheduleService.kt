@@ -2,32 +2,27 @@ package booking.modules.booking.domain
 
 import booking.models.AdvisorId
 import booking.models.BranchId
-import booking.models.Closure
-import booking.models.ClosureId
+import booking.models.OpeningSpan
 import booking.models.Shift
 import booking.models.ShiftId
-import booking.modules.booking.domain.models.Hours
 import booking.modules.booking.domain.models.Operations
 import booking.modules.booking.domain.models.ShiftKind
 import booking.modules.booking.domain.models.Span
 import booking.modules.booking.outbound.persistence.BranchLock
 import booking.modules.booking.outbound.persistence.BranchTx
 import booking.modules.booking.outbound.persistence.LockMode
-import booking.modules.booking.outbound.persistence.addClosure
 import booking.modules.booking.outbound.persistence.addShift
-import booking.modules.booking.outbound.persistence.closures
-import booking.modules.booking.outbound.persistence.countClosures
+import booking.modules.booking.outbound.persistence.countOpeningSpans
 import booking.modules.booking.outbound.persistence.countShifts
+import booking.modules.booking.outbound.persistence.openingSpans
 import booking.modules.booking.outbound.persistence.page
 import booking.modules.booking.outbound.persistence.putOpeningHours
-import booking.modules.booking.outbound.persistence.removeClosure
 import booking.modules.booking.outbound.persistence.removeShift
 import booking.modules.booking.outbound.persistence.shiftsOf
 import booking.platform.infrastructure.persistence.Db
 import za.skadush.framework.context.RequestContext
 import za.skadush.framework.models.PageResponse
 import za.skadush.framework.models.SortSpec
-import java.time.DayOfWeek
 
 /**
  * Manager changes to a branch's schedule. Each write runs under the exclusive branch lock and then
@@ -46,30 +41,16 @@ class ScheduleService(
         reassign.reconcile(ctx, this, advisorId, within)
     }
 
-    /** Sets the opening hours of [day]. */
-    suspend fun setOpeningHours(ctx: RequestContext, branchId: BranchId, day: DayOfWeek, hours: Hours) {
+    /**
+     * Replaces the opening spans inside the window from the earliest start to the latest end of [spans].
+     * [spans] are sorted, each non-empty, and do not overlap; the route checks that.
+     */
+    suspend fun setOpeningHours(ctx: RequestContext, branchId: BranchId, spans: List<Span>) {
         access.ensure(ctx, Operations.HoursPut, branchId)
 
         write(branchId) {
-            putOpeningHours(day, hours)
-            settle(ctx)
-        }
-    }
-
-    /** Closes the branch for [span]. */
-    suspend fun addClosure(ctx: RequestContext, branchId: BranchId, span: Span, reason: String): ClosureId {
-        access.ensure(ctx, Operations.ClosureCreate, branchId)
-
-        return write(branchId) { addClosure(span, reason).also { settle(ctx, within = span) } }
-    }
-
-    /** Removes a closure. */
-    suspend fun removeClosure(ctx: RequestContext, branchId: BranchId, closureId: ClosureId) {
-        access.ensure(ctx, Operations.ClosureDelete, branchId)
-
-        write(branchId) {
-            removeClosure(closureId)
-            settle(ctx)
+            val window = putOpeningHours(spans)
+            settle(ctx, within = window)
         }
     }
 
@@ -96,19 +77,19 @@ class ScheduleService(
         }
     }
 
-    /** One page of the closures that overlap [window], oldest first. */
-    suspend fun closures(
+    /** One page of the opening spans that overlap [window], oldest first. */
+    suspend fun openingHours(
         ctx: RequestContext,
         branchId: BranchId,
         window: Span,
         page: Int?,
         size: Int?,
-    ): PageResponse<Closure> {
-        access.ensure(ctx, Operations.ClosureList, branchId)
+    ): PageResponse<OpeningSpan> {
+        access.ensure(ctx, Operations.HoursList, branchId)
 
         return db.page(
             page, size, SortSpec.asc("period"),
-            { closures(branchId, window, it) }, { countClosures(branchId, window) },
+            { openingSpans(branchId, window, it) }, { countOpeningSpans(branchId, window) },
         )
     }
 

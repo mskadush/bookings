@@ -7,7 +7,6 @@ import booking.models.AdvisorId
 import booking.models.AppointmentTypeId
 import booking.models.BookingId
 import booking.models.BranchId
-import booking.models.ClosureId
 import booking.models.CustomerId
 import booking.models.EntityId
 import booking.models.ShiftId
@@ -41,7 +40,6 @@ import java.sql.ResultSet
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
@@ -116,7 +114,7 @@ fun Db.count(sql: String, vararg args: Any): Int = read { c -> c.query(sql, *arg
 
 fun Db.exec(sql: String, vararg args: Any): Int = read { c -> c.update(sql, *args) }
 
-/** One bank, branch, skill, 30 and 60 minute types, and one advisor on shift every Tuesday-test day. */
+/** One bank, branch, skill, 30 and 60 minute types, opening spans 09:00-17:00 local for two months, one advisor. */
 class Fixture(val db: Db, zone: String = "Europe/London") {
     val zone: ZoneId = ZoneId.of(zone)
     val bankId = db.insert("INSERT INTO bank (name) VALUES ('Test') RETURNING id")
@@ -129,12 +127,14 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
     val advisorId: AdvisorId
 
     init {
-        for (d in 1..7) {
-            db.exec(
-                "INSERT INTO opening_hours (branch_id, day_of_week, open_time, close_time) VALUES (?, ?, ?, ?)",
-                branchId, d, LocalTime.of(9, 0), LocalTime.of(17, 0),
-            )
-        }
+        db.exec(
+            """INSERT INTO opening_hours (branch_id, period)
+               SELECT b.id, tstzrange((d + time '09:00') AT TIME ZONE b.time_zone,
+                                      (d + time '17:00') AT TIME ZONE b.time_zone, '[)')
+               FROM branch b, generate_series(timestamp '2029-12-31', timestamp '2030-02-28', interval '1 day') d
+               WHERE b.id = ?""",
+            branchId,
+        )
         advisorId = advisor()
     }
 
@@ -177,10 +177,23 @@ class Fixture(val db: Db, zone: String = "Europe/London") {
         advisor, from, to, kind,
     ))
 
-    fun closure(from: Instant, to: Instant): ClosureId = ClosureId(db.insert(
-        "INSERT INTO closure (branch_id, period, reason) VALUES (?, tstzrange(?, ?, '[)'), 'test') RETURNING id",
-        branchId, from, to,
-    ))
+    /** Replaces the opening spans of the local [day] with [spans]; a gap between two of them is a closure. */
+    fun openSpans(day: LocalDate, vararg spans: Pair<Instant, Instant>) {
+        db.exec(
+            "DELETE FROM opening_hours WHERE branch_id = ? AND period && tstzrange(?, ?, '[)')",
+            branchId, at(day, 0), at(day.plusDays(1), 0),
+        )
+        for ((from, to) in spans) {
+            val sql = "INSERT INTO opening_hours (branch_id, period) VALUES (?, tstzrange(?, ?, '[)'))"
+            db.exec(sql, branchId, from, to)
+        }
+    }
+
+    /** Opens 09:00-12:00 and 13:00-17:00 on [day]: closed for lunch. */
+    fun lunchGap(day: LocalDate) = openSpans(day, at(day, 9) to at(day, 12), at(day, 13) to at(day, 17))
+
+    /** The `from` and `to` query of one local day of this branch, as the clients send it. */
+    fun window(day: LocalDate) = "from=${at(day, 0)}&to=${at(day.plusDays(1), 0)}"
 
     fun customer(): CustomerId = CustomerId(
         db.insert(

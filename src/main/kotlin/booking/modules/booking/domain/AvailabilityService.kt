@@ -5,15 +5,16 @@ import booking.models.AppointmentTypeId
 import booking.models.BranchId
 import booking.models.BranchSummary
 import booking.models.SkillId
-import booking.modules.booking.domain.models.FreeDay
+import booking.modules.booking.domain.models.FreeTimes
 import booking.modules.booking.domain.models.Operations
+import booking.modules.booking.domain.models.Span
 import booking.modules.booking.outbound.persistence.appointmentType
 import booking.modules.booking.outbound.persistence.appointmentTypes
 import booking.modules.booking.outbound.persistence.branchInfo
 import booking.modules.booking.outbound.persistence.branchesWithSkill
 import booking.modules.booking.outbound.persistence.countAppointmentTypes
 import booking.modules.booking.outbound.persistence.countBranchesWithSkill
-import booking.modules.booking.outbound.persistence.loadDay
+import booking.modules.booking.outbound.persistence.loadWindow
 import booking.modules.booking.outbound.persistence.page
 import booking.modules.booking.outbound.persistence.reading
 import booking.platform.infrastructure.persistence.Db
@@ -22,9 +23,8 @@ import za.skadush.framework.models.PageResponse
 import za.skadush.framework.models.SortSpec
 import java.time.Clock
 import java.time.Duration
-import java.time.LocalDate
 
-/** What a customer can pick from: services, branches that offer one, and the free times of a day. */
+/** What a customer can pick from: services, branches that offer one, and the free times of a window. */
 class AvailabilityService(private val db: Db, private val clock: Clock, private val access: StaffAccessService) {
     /** One page of the appointment types, by name. */
     suspend fun types(ctx: RequestContext, page: Int?, size: Int?): PageResponse<AppointmentType> {
@@ -43,18 +43,19 @@ class AvailabilityService(private val db: Db, private val clock: Clock, private 
     }
 
     /**
-     * The free start times of [typeId] at [branchId] on [day], in the branch's zone.
+     * The free start times of [typeId] at [branchId] inside [window], as UTC instants.
      *
      * Takes no lock: a read shows a snapshot, and the confirm re-checks the slot under the branch lock.
      */
-    suspend fun freeTimes(ctx: RequestContext, branchId: BranchId, typeId: AppointmentTypeId, day: LocalDate): FreeDay {
+    suspend fun freeTimes(ctx: RequestContext, branchId: BranchId, typeId: AppointmentTypeId, window: Span): FreeTimes {
         access.ensure(ctx, Operations.BranchFree, branchId)
 
         return db.reading {
             val type = appointmentType(typeId)
             val branch = branchInfo(branchId)
-            val data = loadDay(branchId, type.skillId, branch, day)
-            FreeDay(branch.zone, data.freeStarts(Duration.ofMinutes(type.durationMinutes.toLong()), clock.instant()))
+            val data = loadWindow(branchId, type.skillId, branch, window)
+            val duration = Duration.ofMinutes(type.durationMinutes.toLong())
+            FreeTimes(data.freeStarts(duration, clock.instant(), window))
         }
     }
 }

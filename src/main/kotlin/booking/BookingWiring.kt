@@ -52,7 +52,7 @@ class BookingWiring(private val platform: PlatformWiring) {
     /** Cancels, finishes and reschedules bookings. */
     val changes by lazy { BookingChangeService(db, lock, clock, publisher, access) }
 
-    /** Opening hours, closures and shifts. */
+    /** Opening spans and shifts. */
     val schedule by lazy { ScheduleService(db, lock, reassign, access) }
 
     /** Advisor skills and the active switch. */
@@ -65,7 +65,7 @@ class BookingWiring(private val platform: PlatformWiring) {
     val access by lazy { StaffAccessService(db, clock) }
 
     /** The staff calendar. */
-    val calendar by lazy { CalendarService(db, clock, access) }
+    val calendar by lazy { CalendarService(db, access) }
 
     /** Live branch events for the staff stream. */
     val branchEvents by lazy { BranchEventsService(branchNotifications, access) }
