@@ -53,8 +53,9 @@ One place decides how a failed request is logged: `ApplicationCall.respondFailur
 | 5xx (a `ModulithException` 500, or any unexpected exception through the library `ErrorMapping`) | ERROR with the stack trace | `ErrorGlue.kt:39`, the only `log.error` in the app |
 | 400, 401, 403 | not logged | refused at parsing or by the auth policies before a service runs |
 
-The workers log at WARN only: `booking.outbox` (`BookingListener.kt` cycle failed and retried, `SendGridClient.kt:45`
-send failed for an outbox row) (a lost LISTEN connection is a `PgSignal.Lost` and reconnects silently). Nothing logs
+The workers log at WARN, plus one INFO line per mail sent: `booking.outbox` (`BookingListener.kt` cycle failed and
+retried, `SendGridClient.kt:45` send failed for an outbox row, `MailDeliveryService.kt` `sent <EVENT> mail
+booking=<bookingId> outbox=<rowId>` after a 2xx answer, which proves a booking went through the outbox) (a lost LISTEN connection is a `PgSignal.Lost` and reconnects silently). Nothing logs
 at INFO or DEBUG on the request path.
 
 Status codes behind alerts: a 409 is a business answer, expected at volume (`storm.sh` produces 499 of them), so it never

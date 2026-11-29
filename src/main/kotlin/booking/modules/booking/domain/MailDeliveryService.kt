@@ -14,6 +14,7 @@ import kotlin.math.min
 private const val BATCH = 50
 private const val MAX_BACKOFF_SECONDS = 600L
 private const val PRUNE_DAYS = 30L
+private val LOG = System.getLogger("booking.outbox")
 
 /**
  * Sends outbox rows through SendGrid, at least once.
@@ -29,6 +30,7 @@ class MailDeliveryService(private val db: Db, private val mail: SendGridClient) 
         for (row in rows) {
             if (mail.send(row)) {
                 markSent(row.id, Instant.now())
+                LOG.log(System.Logger.Level.INFO, "sent ${row.event} mail booking=${row.bookingId} outbox=${row.id}")
             } else {
                 markFailed(row, Instant.now().plusSeconds(backoffSeconds(row.attempts)))
             }

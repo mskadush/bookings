@@ -33,14 +33,15 @@ fun BranchTx.insertOutbox(bookingId: BookingId, name: String, version: Int, payl
 fun ReadTx.claimDue(now: Instant, limit: Int): List<PendingMail> =
     Outbox.join(Bookings, JoinType.INNER, Outbox.bookingId, Bookings.id)
         .join(Customers, JoinType.INNER, Bookings.customerId, Customers.id)
-        .select(Outbox.id, Outbox.event, Bookings.period, Customers.email, Outbox.attempts)
+        .select(Outbox.id, Outbox.bookingId, Outbox.event, Bookings.period, Customers.email, Outbox.attempts)
         .where { Outbox.sentAt.isNull() and (Outbox.nextAttemptAt lessEq now) }
         .orderBy(Outbox.id)
         .limit(limit)
         .forUpdate(ForUpdateOption.PostgreSQL.ForUpdate(ForUpdateOption.PostgreSQL.MODE.SKIP_LOCKED, Outbox))
         .map {
             PendingMail(
-                it[Outbox.id], it[Outbox.event], it[Bookings.period].start, it[Customers.email], it[Outbox.attempts],
+                it[Outbox.id], it[Outbox.bookingId], it[Outbox.event], it[Bookings.period].start,
+                it[Customers.email], it[Outbox.attempts],
             )
         }
 

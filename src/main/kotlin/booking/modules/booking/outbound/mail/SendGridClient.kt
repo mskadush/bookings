@@ -52,7 +52,7 @@ class SendGridClient(
         val to = buildJsonObject { put("email", mail.email) }
         val content = buildJsonObject {
             put("type", "text/plain")
-            put("value", "$subject. Appointment time: ${mail.start}.")
+            put("value", "$subject. Booking: ${mail.bookingId}. Appointment time: ${mail.start}.")
         }
         return buildJsonObject {
             put("personalizations", JsonArray(listOf(buildJsonObject { put("to", JsonArray(listOf(to))) })))

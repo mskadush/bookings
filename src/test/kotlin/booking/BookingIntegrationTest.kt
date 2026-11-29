@@ -1099,6 +1099,7 @@ private class OutboxCases {
         val (auth, body) = fake.requests.single()
         assertEquals("Bearer test-key", auth)
         assertTrue("c@example.com" in body && "bank@example.com" in body && "Your advisor changed" in body, body)
+        assertTrue("Booking: ${bookingId.value}." in body, body)
         assertEquals(0, unsent())
         assertEquals(0, mail.runOnce())
         assertEquals(1, fake.requests.size)
