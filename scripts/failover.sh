@@ -28,7 +28,8 @@ i=0
     sleep 0.2
   done < "$WORK/tok"; wait ) &
 load=$!
-sleep 10; echo "killing api1"; $DC kill api1; kill1=$(date +%s.%N)
+sleep 10; echo "killing api1"; kill1=$(date +%s.%N); $DC kill api1; kill1_ret=$(date +%s.%N)
+echo "$kill1 kill issued api1; $kill1_ret kill returned" >> "$WORK/failover-times"
 sleep 15
 KILL_ROLE=${KILL_ROLE:?set KILL_ROLE=leader|replica}
 leader=${KILL_NODE:-}
@@ -41,8 +42,8 @@ if [ -z "$leader" ]; then
     *) fail "KILL_ROLE must be leader or replica";;
   esac
 fi
-echo "killing Patroni node $leader"; $DC kill "$leader"; kill_ts=$(date +%s.%N)
-echo "$kill_ts killed $leader (${KILL_NODE:+override}${KILL_NODE:-role $KILL_ROLE})" >> "$WORK/failover-times"
+echo "killing Patroni node $leader"; kill_ts=$(date +%s.%N); $DC kill "$leader"; kill_ret=$(date +%s.%N)   # offsets are measured from kill_ts, the issue time
+echo "$kill_ts kill issued $leader (${KILL_NODE:+override}${KILL_NODE:-role $KILL_ROLE}); $kill_ret kill returned" >> "$WORK/failover-times"
 wait "$load"
 "$HERE/failover-report.sh" "$WORK" "$kill1" "$kill_ts" "$TIMEOUT" > "$WORK/report" || report_rc=$?
 cat "$WORK/report" >> "$WORK/failover-times"
