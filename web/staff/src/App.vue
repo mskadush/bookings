@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { act, advisors, calendar, me, type Assignment, type Booking } from './api'
 import { addDays, countByDay, dateKey, monthGrid, parseKey, startOfWeek, weekDays } from './calendar'
 import Calendar from './Calendar.vue'
+import { fetchDemoStaff, groupByBranch, rememberPick, storedPick, type DemoGroup } from './demo'
 import Detail from './Detail.vue'
 import { finishLogin, login, logout, token } from './auth'
 import { API } from './env'
@@ -13,7 +14,10 @@ import { stream } from './stream'
 
 const authed = ref(false)
 const ready = ref(false)
-const clientId = ref('staff-1-1')
+const pick = ref('')
+const demo = ref<DemoGroup[]>([])
+const demoErr = ref('')
+const demoLoading = ref(false)
 const rows = ref<Booking[]>([])
 const monthRows = ref<Booking[]>([])
 const err = ref('')
@@ -119,6 +123,20 @@ async function start(a: Assignment) {
   // The stream refetches on connect, on every event (RESYNC included) and after each reconnect.
   stream(`${API}/staff/branches/${id}/events`, token()!, refetch, ac.signal)
 }
+async function loadDemo() {
+  demoLoading.value = true
+  demoErr.value = ''
+  try {
+    const list = await fetchDemoStaff()
+    demo.value = groupByBranch(list)
+    pick.value = storedPick(list)
+  } catch (e) {
+    demoErr.value = `Could not load the staff list (${String(e)}).`
+  } finally {
+    demoLoading.value = false
+  }
+}
+const signIn = () => { rememberPick(pick.value); login(pick.value) }
 const out = () => { logout(); authed.value = false; ac.abort() }
 
 const shift = (n: number) => { focus.value = dateKey(addDays(parseKey(focus.value), n * (view.value === 'day' ? 1 : 7))) }
@@ -139,7 +157,7 @@ onMounted(async () => {
     err.value = String(e)
   }
   ready.value = true
-  if (!authed.value) return
+  if (!authed.value) { await loadDemo(); return }
   try {
     branches.value = await me()
     if (branches.value.length === 1) await start(branches.value[0]!)
@@ -168,8 +186,18 @@ onUnmounted(() => { ac.abort(); clearInterval(clock) })
   <main v-else-if="!authed" class="sheet login">
     <h2>Staff sign in</h2>
     <p class="muted">For advisors and branch staff.</p>
-    <label>Staff id <input v-model="clientId" autocomplete="username" /></label>
-    <button type="button" class="btn solid" :disabled="!clientId" @click="login(clientId)">Log in</button>
+    <p class="demo-note">Demo sign-in: pick any staff member. Staff see only their own branch's bookings.</p>
+    <p v-if="demoLoading" class="muted" role="status"><span class="spin"></span>Loading staff...</p>
+    <div v-else-if="demoErr" class="note err" role="alert">{{ demoErr }} <button type="button" class="btn" @click="loadDemo">Retry</button></div>
+    <label v-else>Staff member
+      <select v-model="pick">
+        <option value="" disabled>Choose a staff member</option>
+        <optgroup v-for="g in demo" :key="g.branch" :label="g.branch">
+          <option v-for="m in g.members" :key="m.subject" :value="m.subject">{{ m.subject }} · {{ m.role }}</option>
+        </optgroup>
+      </select>
+    </label>
+    <button type="button" class="btn solid" :disabled="!pick" @click="signIn">Log in</button>
   </main>
 
   <main v-else-if="!branches.length && !err" class="empty">You have no branch assignment today.</main>
