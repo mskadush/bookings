@@ -117,14 +117,14 @@ private const val HOUR_MILLIS = 3_600_000L
 private const val AUDIENCE = "booking"
 
 /** An RSA key and the JWKS document that publishes it. */
-private class Issuer(val name: String) {
+private class Issuer(val name: String, private val kid: String = "k1") {
     private val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(KEY_BITS) }.generateKeyPair()
 
     private fun b64(n: BigInteger) = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(n.toByteArray().dropWhile { it == 0.toByte() }.toByteArray())
 
     val jwks: String = (pair.public as RSAPublicKey).let {
-        """{"keys":[{"kty":"RSA","kid":"k1","use":"sig","alg":"RS256",""" +
+        """{"keys":[{"kty":"RSA","kid":"$kid","use":"sig","alg":"RS256",""" +
             """"n":"${b64(it.modulus)}","e":"${b64(it.publicExponent)}"}]}"""
     }
 
@@ -134,7 +134,7 @@ private class Issuer(val name: String) {
         expiresInMillis: Long = HOUR_MILLIS,
         audience: String = AUDIENCE,
     ): String =
-        JWT.create().withKeyId("k1").withIssuer(name).withAudience(audience).withSubject(subject)
+        JWT.create().withKeyId(kid).withIssuer(name).withAudience(audience).withSubject(subject)
             .withClaim("email", "$subject@example.com")
             .withArrayClaim("roles", roles.toTypedArray())
             .withExpiresAt(Date(System.currentTimeMillis() + expiresInMillis))
@@ -146,6 +146,7 @@ private const val QUIET = 700L
 private const val POLL = 100L
 
 private const val STORM = 40
+private const val BURST = 25
 
 private const val ROWS = 120
 
@@ -399,7 +400,7 @@ private class RoutesCases {
 private class AuthCases {
     private val db = TestDb.create()
     private val customerIdp = Issuer("https://customers.test")
-    private val staffIdp = Issuer("https://entra.test")
+    private val staffIdp = Issuer("https://entra.test", kid = "staff")
     private val jwksServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         for ((path, idp) in mapOf("/customer" to customerIdp, "/staff" to staffIdp)) {
             createContext(path) { ex ->
@@ -545,6 +546,21 @@ private class AuthCases {
             branch to it.jsonObject["permissionSet"]!!.jsonPrimitive.content
         }
         assertEquals(setOf(f.branchId to "staff", elsewhere.branchId to "manager"), got.toSet())
+    }
+
+    // The customer key set has no key "staff": before the fix every staff call refetched it, and past the key set's
+    // rate limit the lookup failed as a 500.
+    fun `a burst of staff calls never meets the customer key set, and customers still sign in`() = app {
+        assign("burst-user", f.branchId, "staff")
+        val staffToken = staffIdp.token("burst-user")
+        repeat(BURST) {
+            val res = client.get("/staff/me") { header(HttpHeaders.Authorization, "Bearer $staffToken") }
+            assertEquals(HttpStatusCode.OK, res.status)
+        }
+        val customer = client.get("/types") { header(HttpHeaders.Authorization, "Bearer ${customerIdp.token("c")}") }
+        assertEquals(HttpStatusCode.OK, customer.status)
+        val garbage = client.get("/staff/me") { header(HttpHeaders.Authorization, "Bearer not-a-jwt") }
+        assertEquals(HttpStatusCode.Unauthorized, garbage.status)
     }
 }
 
@@ -1476,6 +1492,9 @@ val BookingIntegrationTest by testSuite("booking integration", testConfig = Test
         }
         test("staff me lists today's assignments and needs a staff token") {
             auth.value.`staff me lists today's assignments and needs a staff token`()
+        }
+        test("a burst of staff calls never meets the customer key set, and customers still sign in") {
+            auth.value.`a burst of staff calls never meets the customer key set, and customers still sign in`()
         }
     }
 

@@ -1,7 +1,12 @@
 package booking.platform.infrastructure.auth
 
 import booking.models.PermissionSet
+import com.auth0.jwk.Jwk
+import com.auth0.jwk.JwkException
+import com.auth0.jwk.JwkProvider
 import com.auth0.jwk.JwkProviderBuilder
+import com.auth0.jwk.SigningKeyNotFoundException
+import com.auth0.jwt.JWT
 import com.auth0.jwt.interfaces.Payload
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -15,6 +20,8 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.jwt.JWTAuthenticationProvider
 import io.ktor.server.auth.jwt.jwt
 import io.ktor.server.auth.principal
+import io.ktor.http.auth.HttpAuthHeader
+import io.ktor.server.request.parseAuthorizationHeader
 import io.ktor.server.routing.Route
 import io.ktor.util.AttributeKey
 import za.skadush.framework.context.RequestContext
@@ -41,9 +48,30 @@ fun claimVocabulary() = RoleVocabulary()
 
 private val EmailKey = AttributeKey<String>("booking.customer.email")
 
-/** Verifies tokens against a JWKS endpoint, an issuer name and the audience this API answers to. */
+// A key lookup that fails for any reason means this provider cannot vouch for the token: no key, so no caller (401).
+private class LenientKeys(private val inner: JwkProvider) : JwkProvider {
+    override fun get(keyId: String?): Jwk = try {
+        inner.get(keyId)
+    } catch (e: SigningKeyNotFoundException) {
+        throw e
+    } catch (e: JwkException) {
+        throw SigningKeyNotFoundException("Key lookup failed for $keyId", e)
+    }
+}
+
+// The issuer a bearer token names, read without verifying it; null when there is no parseable bearer token.
+private fun ApplicationCall.claimedIssuer(): String? = runCatching {
+    val header = request.parseAuthorizationHeader() as? HttpAuthHeader.Single
+    header?.let { JWT.decode(it.blob).issuer }
+}.getOrNull()
+
+/**
+ * Verifies tokens against a JWKS endpoint, an issuer name and the audience this API answers to. The provider skips any
+ * token that names another issuer, so it never fetches keys for tokens it cannot own.
+ */
 fun jwks(issuer: String, url: String, audience: String): AuthSetup = {
-    verifier(JwkProviderBuilder(URI(url).toURL()).build(), issuer) { withAudience(audience) }
+    skipWhen { call -> call.claimedIssuer()?.let { it != issuer } == true }
+    verifier(LenientKeys(JwkProviderBuilder(URI(url).toURL()).build()), issuer) { withAudience(audience) }
 }
 
 // A token without a subject is no identity; the permission sets claim counts for staff only.
