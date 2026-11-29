@@ -34,22 +34,40 @@ const addL = () => run(() => addLeave(props.branch, advisor.value!, iso(from.val
 </script>
 
 <template>
-  <h2>Opening hours and leave (manager)</h2>
-  <p v-if="msg" class="err">{{ msg }}</p>
-  <input type="datetime-local" v-model="from" /> to <input type="datetime-local" v-model="to" />
-  <button :disabled="!from || !to" @click="setHours">Set opening hours</button>
-  <ul>
-    <li v-for="h in hoursList" :key="h.from">Open {{ show(h.from) }} to {{ show(h.to) }}</li>
-  </ul>
-  <select v-model="advisor">
-    <option :value="undefined" disabled>advisor</option>
-    <option v-for="a in advisorList" :key="a.id" :value="a.id">{{ a.name }}{{ a.active ? '' : ' (inactive)' }}</option>
-  </select>
-  <button :disabled="!from || !to || !advisor" @click="addL">Add leave</button>
-  <ul>
-    <li v-for="s in leave" :key="s.id">
-      Leave {{ show(s.from) }} to {{ show(s.to) }}
-      <button @click="run(() => removeLeave(props.branch, advisor!, s.id))">Remove</button>
-    </li>
-  </ul>
+  <section class="sheet">
+    <h2>Opening hours and leave</h2>
+    <p class="muted small">Manager only. Times are entered in your browser's time zone and stored as UTC instants.</p>
+    <p v-if="msg" class="note err" role="alert">{{ msg }}</p>
+
+    <div class="form">
+      <label>From <input v-model="from" type="datetime-local" /></label>
+      <label>To <input v-model="to" type="datetime-local" /></label>
+    </div>
+
+    <h3>Opening hours, next 30 days</h3>
+    <p class="muted small">Setting hours replaces every opening span inside the range you enter.</p>
+    <p><button type="button" class="btn solid" :disabled="!from || !to" @click="setHours">Set opening hours</button></p>
+    <ul class="ledger">
+      <li v-for="h in hoursList" :key="h.from"><span>Open</span> <span>{{ show(h.from) }}</span> <span>to</span> <span>{{ show(h.to) }}</span></li>
+      <li v-if="!hoursList.length" class="muted">No opening hours set in this window.</li>
+    </ul>
+
+    <h3>Advisor leave</h3>
+    <div class="form">
+      <label>Advisor
+        <select v-model="advisor">
+          <option :value="undefined" disabled>choose an advisor</option>
+          <option v-for="a in advisorList" :key="a.id" :value="a.id">{{ a.name }}{{ a.active ? '' : ' (inactive)' }}</option>
+        </select>
+      </label>
+      <button type="button" class="btn solid" :disabled="!from || !to || !advisor" @click="addL">Add leave for the range above</button>
+    </div>
+    <ul class="ledger">
+      <li v-for="s in leave" :key="s.id">
+        <span>Leave</span> <span>{{ show(s.from) }}</span> <span>to</span> <span>{{ show(s.to) }}</span>
+        <button type="button" class="btn" @click="run(() => removeLeave(props.branch, advisor!, s.id))">Remove</button>
+      </li>
+      <li v-if="advisor && !leave.length" class="muted">No leave in the next 30 days.</li>
+    </ul>
+  </section>
 </template>

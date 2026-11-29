@@ -20,14 +20,17 @@ export async function calendar(branch: string, from: Date, to: Date): Promise<Bo
   return ((await r.json()) as Page<Booking>).items
 }
 
-/** POST with the version the staff member read; 409 means someone changed it first. Returns true on success. */
-export async function act(id: string, what: 'cancel' | { status: 'COMPLETED' | 'NO_SHOW' }, version: number) {
+/**
+ * POST with the version the staff member read. Returns null on success, or the server's refusal code on a 409
+ * (stale_version when someone changed it first, not_past, not_confirmed, ...).
+ */
+export async function act(id: string, what: 'cancel' | { status: 'COMPLETED' | 'NO_SHOW' }, version: number): Promise<string | null> {
   const path = what === 'cancel' ? 'cancel' : 'status'
   const body = what === 'cancel' ? { version } : { version, status: what.status }
   const r = await fetch(`${API}/staff/bookings/${id}/${path}`, { method: 'POST', headers: headers(), body: JSON.stringify(body) })
-  if (r.status === 409) return false
+  if (r.status === 409) return String((await r.json()).code)
   if (!r.ok) throw new Error(`${path}: ${r.status}`)
-  return true
+  return null
 }
 
 export type Assignment = { branchId: string; permissionSet: string }
