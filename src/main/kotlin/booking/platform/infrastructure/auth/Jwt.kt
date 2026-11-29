@@ -9,6 +9,7 @@ import com.auth0.jwk.SigningKeyNotFoundException
 import com.auth0.jwt.JWT
 import com.auth0.jwt.interfaces.Payload
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.auth.HttpAuthHeader
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
@@ -19,9 +20,8 @@ import io.ktor.server.auth.AuthenticationStrategy
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.jwt.JWTAuthenticationProvider
 import io.ktor.server.auth.jwt.jwt
+import io.ktor.server.auth.parseAuthorizationHeader
 import io.ktor.server.auth.principal
-import io.ktor.http.auth.HttpAuthHeader
-import io.ktor.server.request.parseAuthorizationHeader
 import io.ktor.server.routing.Route
 import io.ktor.util.AttributeKey
 import za.skadush.framework.context.RequestContext
