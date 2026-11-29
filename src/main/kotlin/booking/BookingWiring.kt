@@ -79,5 +79,7 @@ class BookingWiring(private val platform: PlatformWiring) {
     val mailDelivery by lazy { MailDeliveryService(db, sendGrid) }
 
     /** The outbox worker loop. */
-    val listener by lazy { BookingListener(mailDelivery::runOnce, mailDelivery::prune, pgListen(db.cfg) { listOf(OUTBOX_CHANNEL) }) }
+    val listener by lazy {
+        BookingListener(mailDelivery::runOnce, mailDelivery::prune, pgListen(db.cfg) { listOf(OUTBOX_CHANNEL) })
+    }
 }
