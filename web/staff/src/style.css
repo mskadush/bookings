@@ -153,3 +153,17 @@ dl.facts dd { margin: 0; word-break: break-all; }
 /* demo sign-in */
 .demo-note { margin: 1rem 0 0; padding: .5rem .75rem; border-left: 3px solid var(--ink-blue); background: var(--paper-2); font-family: var(--serif); font-style: italic; color: var(--ink-2); }
 .sheet.login select { display: block; width: 100%; margin-top: .2rem; }
+
+/* schedule screen: tabs, week pager, list pager; sized to fit a 1366x768 viewport without scrolling */
+.schedule { padding-top: .9rem; padding-bottom: .9rem; }
+.schedule .form { margin: .5rem 0; }
+.schedule label input { min-width: 12rem; }
+.schedule .ledger li { min-height: 36px; padding: .2rem 0; align-items: center; }
+.schedule .ledger .btn { min-height: 28px; padding: .1rem .7rem; }
+.stabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--rule-strong); margin: .5rem 0 .25rem; }
+.stabs [role='tab'] { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: .35rem .8rem; font-family: var(--serif); font-size: 1rem; color: var(--ink-2); }
+.stabs [role='tab']:hover { color: var(--ink-blue); }
+.stabs [role='tab'][aria-selected='true'] { color: var(--ink-blue); border-bottom-color: var(--ink-blue); font-weight: 600; }
+.weeknav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .5rem; }
+.weeknav h3 { margin: 0; font-size: 1.05rem; font-style: italic; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin: .5rem 0 0; padding-top: .4rem; border-top: 3px double var(--rule); }
