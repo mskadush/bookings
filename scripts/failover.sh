@@ -9,6 +9,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 DUR=${FAILOVER_DUR:?}; N=$((DUR*5)); DC="docker compose -f $ROOT/compose.yaml"
 T=$(type_id 'Business 30 min'); DAY=$(next_weekday 5); load_branches
+MAIL_WAIT=${MAIL_WAIT:?}; mail0=$(mail_count)   # emails WireMock had before this run
 "$HERE/tokens.sh" customer "$N" "fo-$RUN" > "$WORK/tok"
 : > "$WORK/log"   # request start epoch|end epoch|sub|branch|start|status (500 split: 500u = database_unavailable)
 TIMEOUT=10
@@ -60,8 +61,14 @@ vals=$(grep '|201$' "$WORK/log" | awk -F'|' '{printf "%s('"'"'%s'"'"','"'"'%s'"'
 missing=$(sql "select count(*) from (values $vals) v(sub,ts) where not exists
   (select 1 from booking b join customer c on c.id=b.customer_id
    where c.external_subject=v.sub and lower(b.period)=v.ts::timestamptz and b.status<>'CANCELLED')")
+# every confirmed booking needs its email (at least once) within MAIL_WAIT s: the outbox workers must survive the failover
+need=$((mail0 + ok))
+for _ in $(seq "$MAIL_WAIT"); do [ "$(mail_count)" -ge "$need" ] && break; sleep 1; done
+mails=$(( $(mail_count) - mail0 ))
+[ "$mails" -ge "$ok" ] || echo "FAIL only $mails emails for $ok confirmed bookings after ${MAIL_WAIT}s"
 # both checks run before the verdict, so a FAIL on the report still shows whether a booking was lost
 [ "$missing" -eq 0 ] || echo "FAIL $missing confirmed bookings missing after failover"
 [ "${report_rc:-0}" -eq 0 ] && report_ok=1 || { report_ok=0; grep '^FAIL' "$WORK/report"; }
-[ "$missing" -eq 0 ] && [ "$report_ok" -eq 1 ] || fail "failover: $missing bookings missing; report $([ "$report_ok" -eq 1 ] && echo ok || echo FAILED)"
-pass "failover: all $ok confirmed bookings present; $(tail -1 "$WORK/report")"
+[ "$missing" -eq 0 ] && [ "$report_ok" -eq 1 ] && [ "$mails" -ge "$ok" ] ||
+  fail "failover: $missing bookings missing; $mails of $ok emails; report $([ "$report_ok" -eq 1 ] && echo ok || echo FAILED)"
+pass "failover: all $ok confirmed bookings present with $mails emails; $(tail -1 "$WORK/report")"

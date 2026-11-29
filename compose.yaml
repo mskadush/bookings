@@ -193,6 +193,7 @@ services:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
     command: ["booking.OutboxMainKt"]
+    restart: on-failure   # supervisor backstop for a real crash; the worker itself stays fail-fast
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
     depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
   outbox2:
@@ -201,6 +202,7 @@ services:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
     command: ["booking.OutboxMainKt"]
+    restart: on-failure   # supervisor backstop for a real crash; the worker itself stays fail-fast
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
     depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
   web-customer-1:

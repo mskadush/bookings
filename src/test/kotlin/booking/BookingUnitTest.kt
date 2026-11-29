@@ -18,6 +18,7 @@ import de.infix.testBalloon.framework.core.aroundEachTest
 import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
 import io.ktor.http.HttpStatusCode
+import booking.modules.booking.inbound.events.BookingListener
 import java.sql.SQLException
 import java.sql.SQLTransientConnectionException
 import java.time.Duration
@@ -25,6 +26,15 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import za.skadush.framework.models.ModulithException
 
 // The error code of the first rule the slot breaks, or null when it is bookable.
@@ -210,6 +220,19 @@ private class UnavailableCases {
     }
 }
 
+private class ListenerCases {
+    fun `a cycle that throws database_unavailable does not stop the listener`() = runBlocking {
+        val calls = AtomicInteger()
+        val down = assertNotNull(unavailable(SQLException("connection reset", "08006")))
+        val notices = flow<Int> { delay(50); emit(1); awaitCancellation() }
+        val listener = BookingListener({ if (calls.incrementAndGet() == 1) throw down else 0 }, { 0 }, notices)
+        val job = launch(Dispatchers.Default) { listener.run() }
+        withTimeout(5_000) { while (calls.get() < 2) delay(10) }
+        assertTrue(job.isActive)
+        job.cancelAndJoin()
+    }
+}
+
 val BookingUnitTest by testSuite("booking unit", testConfig = TestConfig.testScope(isEnabled = false)) {
     testSuite("free times", testConfig = suiteEnd()) {
         test("an empty day has a start every 30 minutes until the duration still fits") {
@@ -247,6 +270,12 @@ val BookingUnitTest by testSuite("booking unit", testConfig = TestConfig.testSco
         }
         test("nearest returns the closest times in order") {
             FreeTimesCases().`nearest returns the closest times in order`()
+        }
+    }
+
+    testSuite("outbox listener", testConfig = suiteEnd()) {
+        test("a cycle that throws database_unavailable does not stop the listener") {
+            ListenerCases().`a cycle that throws database_unavailable does not stop the listener`()
         }
     }
 

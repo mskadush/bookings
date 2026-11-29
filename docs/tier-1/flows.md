@@ -141,7 +141,7 @@ sequenceDiagram
   `synchronous_standby_names` (about one loop after the kill; the Patroni log shows "Updating synchronous privilege ...
   to []"), and one cut off at 5 s answers 500 `database_unavailable`. A commit cut off this way may still be durable, so
   the client can see a 500 for a booking that exists. That is not a lost booking: the lost-booking check covers only
-  the 201s. A client retry of confirm is safe (replay). The SSE and outbox loops reconnect on their own.
+  the 201s. A client retry of confirm is safe (replay). The SSE loop and the outbox LISTEN connection reconnect on their own (`pgListen` backs off and retries); a mail cycle that fails with a SQL error or `database_unavailable` is logged and retried on the next wake-up, any other error ends the worker, and compose restarts it (`restart: on-failure`).
 - Edge (Traefik, `compose.yaml`): forwarding dial timeout 1 s and response-header timeout 8 s (above the app's worst
   case of `socketTimeout` 5 s, below the 10 s client limit); the api service health check `/healthz` every 1 s takes a
   dead api out of the pool; a `retry` middleware (2 attempts) sends a request whose dial to a vanished api failed to the
@@ -150,5 +150,5 @@ sequenceDiagram
 - `scripts/failover.sh` kills `api1`, then a Patroni node (`KILL_ROLE=leader|replica`, or `KILL_NODE=pg1|pg2`), under ~5
   confirms/s with a 10 s client timeout. It reports from end times (seconds from the kill to the first 201 completing
   after it, the longest request, counts of `database_unavailable` 500s, other 5xx and timeouts) and passes only if no
-  booking is lost, no request times out, and every non-201 is the api1 kill's 502/504, the one in-flight 500 or a
+  booking is lost, no request times out, every confirmed booking gets its email within `MAIL_WAIT` (`scripts/local.env`), and every non-201 is the api1 kill's 502/504, the one in-flight 500 or a
   `database_unavailable` 500. Kill time and the Patroni "promoted" lines go to the run's work directory.
