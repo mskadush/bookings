@@ -149,3 +149,7 @@ dl.facts dd { margin: 0; word-break: break-all; }
   .side { position: static; }
   #app { padding: 0 .75rem 3rem; }
 }
+
+/* demo sign-in */
+.demo-note { margin: 1rem 0 0; padding: .5rem .75rem; border-left: 3px solid var(--ink-blue); background: var(--paper-2); font-family: var(--serif); font-style: italic; color: var(--ink-2); }
+.sheet.login select { display: block; width: 100%; margin-top: .2rem; }
