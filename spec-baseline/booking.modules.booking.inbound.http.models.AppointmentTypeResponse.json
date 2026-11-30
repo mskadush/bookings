@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.AppointmentTypeResponse",
+  "source": "booking.models.AppointmentType",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "id",
+      "type": "booking.models.AppointmentTypeId",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "name",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "durationMinutes",
+      "type": "kotlin.Int",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "skillId",
+      "type": "booking.models.SkillId",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}

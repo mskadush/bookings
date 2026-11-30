@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "spec": "booking.modules.booking.inbound.http.models.OpeningSpanResponse",
+  "source": "booking.models.OpeningSpan",
+  "version": "1.0.0",
+  "annotations": [
+    {
+      "type": "kotlinx.serialization.Serializable",
+      "values": {}
+    }
+  ],
+  "fields": [
+    {
+      "name": "from",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    },
+    {
+      "name": "to",
+      "type": "kotlin.String",
+      "nullable": false,
+      "annotations": []
+    }
+  ]
+}

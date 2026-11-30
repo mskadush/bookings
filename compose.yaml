@@ -2,10 +2,10 @@
 name: booking
 x-base: &base
   restart: "no"
-x-spilo: &spilo ghcr.io/zalando/spilo-17:4.0-p2
+x-spilo: &spilo ghcr.io/zalando/spilo-18:4.1-p2
 x-pgenv: &pgenv
   SCOPE: booking
-  PGVERSION: "17"
+  PGVERSION: "18"
   SPILO_PROVIDER: local
   ETCD3_HOSTS: "'etcd1:2379','etcd2:2379','etcd3:2379'"
   PGPASSWORD_SUPERUSER: ${PG_PASSWORD}
@@ -21,7 +21,7 @@ x-pgenv: &pgenv
         synchronous_mode_strict: false
 x-app: &app
   <<: *base
-  build: .
+  build: { context: ., secrets: [gradle_props] }
   image: booking-app:tier-1
 x-appenv: &appenv
   DB_URL: ${DB_URL}
@@ -54,8 +54,10 @@ services:
       - --metrics.prometheus=true
       - --metrics.prometheus.entrypoint=metrics
       - --ping=true
+      - --serversTransport.forwardingTimeouts.dialTimeout=1s
+      - --serversTransport.forwardingTimeouts.responseHeaderTimeout=8s
     ports: ["127.0.0.1:8000:80"]
-    volumes: ["${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro"]
+    volumes: ["${DOCKER_SOCK:?DOCKER_SOCK is required (.env)}:/var/run/docker.sock:ro"]
     healthcheck: { test: ["CMD", "traefik", "healthcheck", "--ping"], interval: 5s, timeout: 3s, retries: 5 }
   etcd1:
     <<: *base
@@ -153,13 +155,14 @@ services:
       traefik.enable: "true"
       traefik.http.routers.api.rule: Host(`api.localhost`)
       traefik.http.routers.api.entrypoints: web
-      traefik.http.routers.api.middlewares: cors
+      traefik.http.routers.api.middlewares: retry,cors
+      traefik.http.middlewares.retry.retry.attempts: "2"
       traefik.http.middlewares.cors.headers.accesscontrolalloworiginlist: "http://customer.localhost:8000,http://staff.localhost:8000"
       traefik.http.middlewares.cors.headers.accesscontrolallowheaders: Authorization,Content-Type
       traefik.http.middlewares.cors.headers.accesscontrolallowmethods: GET,POST,PUT,DELETE,PATCH,OPTIONS
       traefik.http.services.api.loadbalancer.server.port: "8080"
       traefik.http.services.api.loadbalancer.healthcheck.path: /healthz
-      traefik.http.services.api.loadbalancer.healthcheck.interval: 2s
+      traefik.http.services.api.loadbalancer.healthcheck.interval: 1s
       traefik.http.services.api.loadbalancer.healthcheck.timeout: 1s
     healthcheck: { test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.0\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"], interval: 5s, timeout: 3s, retries: 10, start_period: 30s }
     depends_on: { db-init: { condition: service_completed_successfully }, mock-idp: { condition: service_started } }
@@ -173,13 +176,14 @@ services:
       traefik.enable: "true"
       traefik.http.routers.api.rule: Host(`api.localhost`)
       traefik.http.routers.api.entrypoints: web
-      traefik.http.routers.api.middlewares: cors
+      traefik.http.routers.api.middlewares: retry,cors
+      traefik.http.middlewares.retry.retry.attempts: "2"
       traefik.http.middlewares.cors.headers.accesscontrolalloworiginlist: "http://customer.localhost:8000,http://staff.localhost:8000"
       traefik.http.middlewares.cors.headers.accesscontrolallowheaders: Authorization,Content-Type
       traefik.http.middlewares.cors.headers.accesscontrolallowmethods: GET,POST,PUT,DELETE,PATCH,OPTIONS
       traefik.http.services.api.loadbalancer.server.port: "8080"
       traefik.http.services.api.loadbalancer.healthcheck.path: /healthz
-      traefik.http.services.api.loadbalancer.healthcheck.interval: 2s
+      traefik.http.services.api.loadbalancer.healthcheck.interval: 1s
       traefik.http.services.api.loadbalancer.healthcheck.timeout: 1s
     healthcheck: { test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.0\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"], interval: 5s, timeout: 3s, retries: 10, start_period: 30s }
     depends_on: { db-init: { condition: service_completed_successfully }, mock-idp: { condition: service_started } }
@@ -188,7 +192,8 @@ services:
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
-    command: ["booking.outbox.OutboxMainKt"]
+    command: ["booking.OutboxMainKt"]
+    restart: on-failure   # supervisor backstop for a real crash; the worker itself stays fail-fast
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
     depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
   outbox2:
@@ -196,12 +201,13 @@ services:
     environment:
       <<: *appenv
       OTEL_SERVICE_NAME: booking-outbox
-    command: ["booking.outbox.OutboxMainKt"]
+    command: ["booking.OutboxMainKt"]
+    restart: on-failure   # supervisor backstop for a real crash; the worker itself stays fail-fast
     healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s, timeout: 3s, retries: 3 }
     depends_on: { api1: { condition: service_healthy }, wiremock: { condition: service_healthy } }
   web-customer-1:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-customer:tier-1
     labels:
       traefik.enable: "true"
@@ -213,7 +219,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
   web-customer-2:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: customer, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-customer:tier-1
     labels:
       traefik.enable: "true"
@@ -225,7 +231,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
   web-staff-1:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-staff:tier-1
     labels:
       traefik.enable: "true"
@@ -237,7 +243,7 @@ services:
     healthcheck: { test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/"], interval: 5s, timeout: 3s, retries: 5 }
   web-staff-2:
     <<: *base
-    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff } }
+    build: { context: ., dockerfile: Dockerfile.web, args: { APP: staff, VITE_API_URL: "${VITE_API_URL}", VITE_IDP_URL: "${VITE_IDP_URL}" } }
     image: booking-web-staff:tier-1
     labels:
       traefik.enable: "true"
@@ -294,3 +300,7 @@ volumes:
   prometheus-data:
   loki-data:
   tempo-data:
+
+secrets:
+  gradle_props:
+    file: ${HOME}/.gradle/gradle.properties

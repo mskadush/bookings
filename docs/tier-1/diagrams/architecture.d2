@@ -1,0 +1,48 @@
+# Tier-1 components, as compose.yaml runs them. Zones are containers; traffic reads left to right.
+# Edges are drawn zone to zone so the picture stays readable; the labels say which component speaks.
+direction: right
+
+clients: Clients { browser: Browser }
+
+edge: Edge { traefik: "Traefik v3.3.5\n:8000" }
+
+web: Web {
+  grid-rows: 2
+  customer: "web-customer-1/2\n(nginx)"
+  staff: "web-staff-1/2\n(nginx)"
+}
+
+identity: Identity { idp: "mock-idp\n(mock-oauth2-server)" }
+
+app: App nodes {
+  grid-rows: 2
+  api: "api1, api2\n(Ktor)"
+  outbox: "outbox1, outbox2\n(outbox worker)"
+}
+
+data: Data {
+  grid-rows: 2
+  pg: "pg1, pg2\n(Patroni / Spilo,\nsync replication)"
+  etcd: "etcd1, etcd2, etcd3\n(leader lock)"
+}
+
+mail: Mail { wiremock: "WireMock\n(SendGrid stand-in)" }
+
+obs: Observability {
+  grid-columns: 2
+  tempo: Tempo
+  loki: Loki
+  prometheus: Prometheus
+  grafana: Grafana
+}
+
+clients -> edge: "HTTP :8000\n(*.localhost hosts)"
+edge -> web: "HTTP, static"
+edge -> app: "HTTP, /healthz check"
+edge -> identity: "HTTP, idp.localhost"
+app -> identity: "HTTP, JWKS fetch"
+app -> data: "JDBC (primary only)\nLISTEN / NOTIFY" 
+app -> mail: "HTTP, POST /v3/mail/send\n(outbox)"
+app -> obs: "OTLP traces, metrics, logs"
+obs -> data: "HTTP scrape :8008" { style.stroke-dash: 3 }
+obs -> edge: "HTTP scrape :8082" { style.stroke-dash: 3 }

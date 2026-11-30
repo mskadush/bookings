@@ -1,0 +1,752 @@
+[
+ {
+  "branch": "Branch 01",
+  "subject": "staff-1-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 01",
+  "subject": "staff-1-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 01",
+  "subject": "staff-1-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 02",
+  "subject": "staff-2-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 02",
+  "subject": "staff-2-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 02",
+  "subject": "staff-2-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 03",
+  "subject": "staff-3-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 03",
+  "subject": "staff-3-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 03",
+  "subject": "staff-3-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 04",
+  "subject": "staff-4-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 04",
+  "subject": "staff-4-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 04",
+  "subject": "staff-4-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 05",
+  "subject": "staff-5-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 05",
+  "subject": "staff-5-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 05",
+  "subject": "staff-5-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 06",
+  "subject": "staff-6-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 06",
+  "subject": "staff-6-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 06",
+  "subject": "staff-6-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 07",
+  "subject": "staff-7-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 07",
+  "subject": "staff-7-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 07",
+  "subject": "staff-7-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 08",
+  "subject": "staff-8-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 08",
+  "subject": "staff-8-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 08",
+  "subject": "staff-8-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 09",
+  "subject": "staff-9-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 09",
+  "subject": "staff-9-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 09",
+  "subject": "staff-9-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 10",
+  "subject": "staff-10-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 10",
+  "subject": "staff-10-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 10",
+  "subject": "staff-10-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 11",
+  "subject": "staff-11-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 11",
+  "subject": "staff-11-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 11",
+  "subject": "staff-11-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 12",
+  "subject": "staff-12-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 12",
+  "subject": "staff-12-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 12",
+  "subject": "staff-12-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 13",
+  "subject": "staff-13-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 13",
+  "subject": "staff-13-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 13",
+  "subject": "staff-13-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 14",
+  "subject": "staff-14-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 14",
+  "subject": "staff-14-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 14",
+  "subject": "staff-14-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 15",
+  "subject": "staff-15-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 15",
+  "subject": "staff-15-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 15",
+  "subject": "staff-15-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 16",
+  "subject": "staff-16-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 16",
+  "subject": "staff-16-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 16",
+  "subject": "staff-16-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 17",
+  "subject": "staff-17-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 17",
+  "subject": "staff-17-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 17",
+  "subject": "staff-17-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 18",
+  "subject": "staff-18-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 18",
+  "subject": "staff-18-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 18",
+  "subject": "staff-18-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 19",
+  "subject": "staff-19-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 19",
+  "subject": "staff-19-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 19",
+  "subject": "staff-19-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 20",
+  "subject": "staff-20-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 20",
+  "subject": "staff-20-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 20",
+  "subject": "staff-20-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 21",
+  "subject": "staff-21-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 21",
+  "subject": "staff-21-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 21",
+  "subject": "staff-21-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 22",
+  "subject": "staff-22-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 22",
+  "subject": "staff-22-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 22",
+  "subject": "staff-22-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 23",
+  "subject": "staff-23-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 23",
+  "subject": "staff-23-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 23",
+  "subject": "staff-23-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 24",
+  "subject": "staff-24-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 24",
+  "subject": "staff-24-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 24",
+  "subject": "staff-24-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 25",
+  "subject": "staff-25-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 25",
+  "subject": "staff-25-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 25",
+  "subject": "staff-25-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 26",
+  "subject": "staff-26-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 26",
+  "subject": "staff-26-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 26",
+  "subject": "staff-26-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 27",
+  "subject": "staff-27-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 27",
+  "subject": "staff-27-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 27",
+  "subject": "staff-27-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 28",
+  "subject": "staff-28-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 28",
+  "subject": "staff-28-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 28",
+  "subject": "staff-28-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 29",
+  "subject": "staff-29-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 29",
+  "subject": "staff-29-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 29",
+  "subject": "staff-29-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 30",
+  "subject": "staff-30-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 30",
+  "subject": "staff-30-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 30",
+  "subject": "staff-30-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 31",
+  "subject": "staff-31-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 31",
+  "subject": "staff-31-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 31",
+  "subject": "staff-31-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 32",
+  "subject": "staff-32-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 32",
+  "subject": "staff-32-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 32",
+  "subject": "staff-32-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 33",
+  "subject": "staff-33-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 33",
+  "subject": "staff-33-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 33",
+  "subject": "staff-33-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 34",
+  "subject": "staff-34-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 34",
+  "subject": "staff-34-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 34",
+  "subject": "staff-34-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 35",
+  "subject": "staff-35-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 35",
+  "subject": "staff-35-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 35",
+  "subject": "staff-35-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 36",
+  "subject": "staff-36-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 36",
+  "subject": "staff-36-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 36",
+  "subject": "staff-36-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 37",
+  "subject": "staff-37-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 37",
+  "subject": "staff-37-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 37",
+  "subject": "staff-37-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 38",
+  "subject": "staff-38-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 38",
+  "subject": "staff-38-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 38",
+  "subject": "staff-38-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 39",
+  "subject": "staff-39-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 39",
+  "subject": "staff-39-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 39",
+  "subject": "staff-39-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 40",
+  "subject": "staff-40-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 40",
+  "subject": "staff-40-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 40",
+  "subject": "staff-40-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 41",
+  "subject": "staff-41-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 41",
+  "subject": "staff-41-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 41",
+  "subject": "staff-41-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 42",
+  "subject": "staff-42-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 42",
+  "subject": "staff-42-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 42",
+  "subject": "staff-42-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 43",
+  "subject": "staff-43-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 43",
+  "subject": "staff-43-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 43",
+  "subject": "staff-43-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 44",
+  "subject": "staff-44-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 44",
+  "subject": "staff-44-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 44",
+  "subject": "staff-44-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 45",
+  "subject": "staff-45-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 45",
+  "subject": "staff-45-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 45",
+  "subject": "staff-45-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 46",
+  "subject": "staff-46-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 46",
+  "subject": "staff-46-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 46",
+  "subject": "staff-46-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 47",
+  "subject": "staff-47-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 47",
+  "subject": "staff-47-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 47",
+  "subject": "staff-47-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 48",
+  "subject": "staff-48-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 48",
+  "subject": "staff-48-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 48",
+  "subject": "staff-48-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 49",
+  "subject": "staff-49-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 49",
+  "subject": "staff-49-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 49",
+  "subject": "staff-49-3",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 50",
+  "subject": "staff-50-1",
+  "role": "manager"
+ },
+ {
+  "branch": "Branch 50",
+  "subject": "staff-50-2",
+  "role": "advisor"
+ },
+ {
+  "branch": "Branch 50",
+  "subject": "staff-50-3",
+  "role": "advisor"
+ }
+]

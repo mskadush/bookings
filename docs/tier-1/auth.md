@@ -1,34 +1,49 @@
 # Auth
 
-Two independent JWT providers are installed in `Auth.kt:27`: `customer` guards the picker and booking routes, `staff` guards
-`/staff/**` (`App.kt:49`). A token from one issuer fails the other provider's signature and issuer check, so a customer
-token cannot call a staff route.
+Two JWT providers are installed in `Jwt.kt` (`installAuth`): `customer` and `staff`. Routes sit in `signedIn { }`, an
+`authenticate("customer", "staff", strategy = Optional)` block with a route plugin that turns the verified principal into
+the library's `Caller` (subject, roles, kind). A missing or invalid token passes through as no caller and the edge
+answers a bare 401. The decision after that is the policy of each route, never the provider: customer routes keep `CustomerSignedIn`, staff routes use `ServiceAuthorizes` and the service decides, once.
+
+| Policy | Passes when | Denial |
+|---|---|---|
+| `CustomerSignedIn` | caller kind is customer | 403 `forbidden_customer_only` |
+| `StaffSignedIn` | kind staff and `roles` has `staff` or `manager` | 403 `no_staff_role` |
+
+A customer token on a staff route, or a staff token on a customer route, is 403 (a token of the wrong kind verifies, so
+it is refused by the policy). The branch check is not a route policy: every public service function opens with
+`access.ensure(ctx, Operations.X, branchId)` (`StaffAccessService.ensure`; an operation with no permission passes), which reads the caller's assignments valid
+today on that branch and asks the authorizer for the operation's permission, else 403 `forbidden_<permission>`.
 
 | | Customer | Staff |
 |---|---|---|
 | Provider name | `customer` | `staff` |
 | Issuer (env) | `CUSTOMER_ISSUER` = `http://idp.localhost:8000/customer` | `STAFF_ISSUER` = `http://idp.localhost:8000/staff` |
 | JWKS (env) | `CUSTOMER_JWKS_URL` = `http://mock-idp:8080/customer/jwks` | `STAFF_JWKS_URL` = `http://mock-idp:8080/staff/jwks` |
-| Audience | Verified against `TOKEN_AUDIENCE` (default `booking`, `Auth.kt:22`); a token for another audience gets 401. Mock IdP sets `aud: ["booking"]` | Same |
+| Audience | Verified against `TOKEN_AUDIENCE` (default `booking`, `Jwt.kt`); a token for another audience gets 401. Mock IdP sets `aud: ["booking"]` | Same |
 | Claims used | `sub` (becomes `customer.external_subject`), `email` | `sub`, `roles` (list; needs `staff` or `manager`) |
-| Missing claim | 401 `bad_token` | 401 `bad_token`; no role: 403 `no_staff_role` |
+| Missing claim | no `sub`: bare 401; no `email` on confirm: 401 `bad_token` | no `sub`: bare 401; no role: 403 `no_staff_role` |
 
 Issuer and JWKS hosts differ on purpose: browsers reach the IdP as `idp.localhost:8000`, so tokens carry that issuer, while
 the API fetches keys over the compose network (`compose.yaml:133`, `.env`). JWKS are fetched by the `auth0` `JwkProvider`
 defaults; the code sets no cache or rate-limit options.
 
-## Staff assignment (`StaffAccess.kt`)
+## Staff assignment (`StaffAccessService.kt`, `StaffAccessRepository.kt`)
 
-The `roles` claim is a coarse gate. The branch decision comes from `staff_assignment`:
+The IdP's `roles` claim (read only in `Jwt.kt`, mapped to permission sets) is a coarse gate. The branch decision comes from `staff_assignment`:
 
 ```sql
-SELECT role FROM staff_assignment
+SELECT permission_set FROM staff_assignment
 WHERE staff_subject = ? AND branch_id = ? AND valid_from <= ? AND valid_to >= ?
-ORDER BY (role = 'manager') DESC LIMIT 1
+ORDER BY (permission_set = 'manager') DESC LIMIT 1
 ```
 
 - Callers pass a branch loaded from the booking (booking routes) or the path (branch routes), never a client body field.
-- Schedule writes need role `manager` (`manager_only` otherwise).
+- The permission set's permissions come from the authorizer catalogue (`authz_*` tables, seeded once through `authz_seed_ledger`).
+  A route needs the permission of its operation on the branch, else 403 `forbidden_<permission>`
+  (`forbidden_booking_change`, `forbidden_calendar_read`, `forbidden_schedule_read`, `forbidden_schedule_write`).
+  Schedule routes need `manager`; `staff` holds `booking.change` and `calendar.read`. Boot fails if a declared
+  operation has no catalogue row.
 - "Today" is each branch's local date, both in `staffFor` and in `GET /staff/me` (per assignment). The staff app takes its
   branch list from `/staff/me`, not from the token.
 - Seed: every advisor `staff-<branch>-<n>` is assigned to its branch from the migration day for 365 days, `n = 1` as
