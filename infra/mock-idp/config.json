@@ -1,0 +1,22 @@
+{
+  "interactiveLogin": false,
+  "httpServer": "NettyWrapper",
+  "tokenCallbacks": [
+    {
+      "issuerId": "customer",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        { "requestParam": "grant_type", "match": "*",
+          "claims": { "sub": "${clientId}", "email": "${clientId}@example.test", "aud": ["booking"] } }
+      ]
+    },
+    {
+      "issuerId": "staff",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        { "requestParam": "grant_type", "match": "*",
+          "claims": { "sub": "${clientId}", "email": "${clientId}@bank.test", "roles": ["staff", "manager"], "aud": ["booking"] } }
+      ]
+    }
+  ]
+}

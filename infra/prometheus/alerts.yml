@@ -1,0 +1,15 @@
+groups:
+  - name: booking
+    rules:
+      # Metric exists today: Patroni /metrics.
+      - alert: DatabaseWithoutStandby
+        expr: sum(patroni_sync_standby) < 1
+        for: 30s
+        annotations: { summary: "Postgres runs without a synchronous standby" }
+      # Metric from the OTel agent's Hikari instrumentation (name to confirm against the first run).
+      - alert: PoolWaitHigh
+        expr: histogram_quantile(0.99, sum by (le) (rate(db_client_connection_wait_time_seconds_bucket[1m]))) > 0.1
+        for: 1m
+        annotations: { summary: "Connection pool p99 wait above 100 ms" }
+      # Outbox age, 409 rate per branch and SSE stream count need app metrics: Tier 2 (no metrics library in Tier 1).
+      # Cache hit rate (T2+) is not part of Tier 1.
